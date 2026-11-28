@@ -39,3 +39,18 @@ fn a_program_started_directly_is_named_not_called_the_shell() {
         status(&app)
     );
 }
+
+/// A shell wrapper that executes the program in front (`sh -c 'exec sleep'`,
+/// and the last command of `sh -c`, which a shell executes directly) is named
+/// as that program once it has taken the terminal, not called the shell.
+#[test]
+fn a_program_a_shell_wrapper_executes_is_named() {
+    for script in ["exec sleep 60", "sleep 60"] {
+        let mut app = start("/bin/sh", &["-c", script]);
+        assert!(
+            pump_until(&mut app, |a| status(a) == "Keys go to sleep"),
+            "{script}: status {:?}",
+            status(&app)
+        );
+    }
+}

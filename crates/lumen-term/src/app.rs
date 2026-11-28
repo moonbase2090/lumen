@@ -307,6 +307,9 @@ pub struct App {
     front_name: Option<(i32, String)>,
     /// The program the terminal started, cut to a plain word.
     started_as: String,
+    /// What the terminal's own child is called now, while it is in front: it
+    /// can have executed another program since it started.
+    child_name: ChildName,
     /// The sealed layer's boundary frames: whether the shell said, sealed,
     /// that it is at a prompt.
     boundaries: Boundaries,
@@ -656,6 +659,40 @@ pub fn block_cells_for(columns: usize, rows: usize, editor_rows: u32) -> (usize,
     (usable_columns as usize, usable_rows as usize)
 }
 
+/// The name of the terminal's own child as last read, and when to read it
+/// again. A shell wrapper (`sh -c vim`) becomes the program it executes, so the
+/// name is read again: soon after the start, then ever less often, so a shell
+/// that waits at its prompt is not asked about every few milliseconds.
+#[derive(Default)]
+struct ChildName {
+    name: Option<String>,
+    next: Option<std::time::Instant>,
+    gap: std::time::Duration,
+}
+
+impl ChildName {
+    const FIRST: std::time::Duration = std::time::Duration::from_millis(100);
+    const LAST: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn due(&self, now: std::time::Instant) -> bool {
+        self.next.is_none_or(|at| now >= at)
+    }
+
+    fn read(&mut self, now: std::time::Instant, name: String) {
+        self.name = Some(name);
+        self.gap = if self.gap.is_zero() {
+            Self::FIRST
+        } else {
+            (self.gap * 2).min(Self::LAST)
+        };
+        self.next = Some(now + self.gap);
+    }
+}
+
 /// A program's file name cut to a plain word: a program cannot put text of
 /// its choosing in the terminal's own chrome.
 fn plain_name(program: &str) -> String {
@@ -835,6 +872,7 @@ impl App {
             box_rows: EDITOR_ROWS,
             front_name: None,
             started_as: String::new(),
+            child_name: ChildName::default(),
             boundaries: Boundaries::new(),
             sealed_keys: false,
             forwarded_enters: 0,
@@ -3193,6 +3231,7 @@ impl App {
     /// cannot put text of its choosing in the terminal's own chrome.
     fn refresh_front(&mut self) {
         let tty = self.session.tty_state();
+        self.refresh_child(&tty);
         let Some(group) = tty.group.filter(|_| tty.shell_in_front == Some(false)) else {
             self.front_name = None;
             return;
@@ -3219,6 +3258,30 @@ impl App {
         self.front_name = Some((group, plain_name(comm)));
     }
 
+    /// Read the name of the terminal's own child while it is in front of the
+    /// terminal and keys go to it raw, when it started as a shell: it may have
+    /// executed the program that now has them.
+    fn refresh_child(&mut self, tty: &crate::pty::TtyState) {
+        let Some(pid) = tty
+            .group
+            .filter(|_| tty.shell_in_front == Some(true) && is_shell_name(&self.started_as))
+        else {
+            self.child_name.reset();
+            return;
+        };
+        let now = std::time::Instant::now();
+        if !self.child_name.due(now) || self.input.mode(self.facts_with(self.exited)) != Mode::Raw {
+            return;
+        }
+        let comm = std::process::Command::new("ps")
+            .args(["-o", "comm=", "-p", &pid.to_string()])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .unwrap_or_default();
+        self.child_name.read(now, plain_name(comm.trim()));
+    }
+
     /// The one-row status the input box shows in place of its text, if any:
     /// where the keys go.
     #[must_use]
@@ -3240,7 +3303,12 @@ impl App {
         // it is the shell, but also when a program was started directly (as
         // `--snapshot -- sleep 60` does): then it is that program the keys go
         // to, and it is named.
-        let started = self.started_as.as_str();
+        let started = self
+            .child_name
+            .name
+            .as_deref()
+            .filter(|n| !n.is_empty())
+            .unwrap_or(self.started_as.as_str());
         let shell_reads = facts.shell_in_front == Some(true) && is_shell_name(started);
         let name = if facts.shell_in_front == Some(true) && !started.is_empty() {
             started
@@ -4011,6 +4079,26 @@ fn record_shown(session: &Session, record: &crate::typed::Record) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn the_child_name_is_read_soon_then_ever_less_often() {
+        let t0 = std::time::Instant::now();
+        let mut c = super::ChildName::default();
+        assert!(c.due(t0), "never read: read now");
+        let mut gaps = Vec::new();
+        let mut now = t0;
+        for _ in 0..8 {
+            c.read(now, "sh".to_owned());
+            let next = c.next.unwrap_or(now);
+            gaps.push(next - now);
+            assert!(!c.due(now), "not again at once");
+            now = next;
+            assert!(c.due(now));
+        }
+        assert_eq!(gaps[0], std::time::Duration::from_millis(100));
+        assert!(gaps.windows(2).all(|w| w[1] >= w[0]));
+        assert_eq!(gaps[7], std::time::Duration::from_secs(5), "capped");
+    }
+
     #[test]
     fn only_a_shell_is_called_the_shell() {
         for shell in ["sh", "bash", "zsh", "fish", "-zsh", "-bash"] {
