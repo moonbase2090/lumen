@@ -22,6 +22,7 @@ import json
 import os
 import resource
 import selectors
+import shutil
 import signal
 import statistics
 import struct
@@ -218,12 +219,7 @@ def run_worker(argv, request, limits=None):
     rss = _maxrss_bytes(ru)
     cpu = ru.ru_utime + ru.ru_stime
     scratch_files = sorted(os.listdir(scratch))
-    for name in scratch_files:
-        try:
-            os.unlink(os.path.join(scratch, name))
-        except OSError:
-            pass
-    os.rmdir(scratch)
+    _remove_tree(scratch)
 
     outcome, output = _classify(
         bytes(out), over_cap, timed_out, signaled, sig, code, rss, limits
@@ -242,6 +238,22 @@ def run_worker(argv, request, limits=None):
         "exit_code": code,
         "signal": sig,
     }
+
+
+def _remove_tree(path):
+    """Remove a scratch directory the worker may have filled with anything,
+    including directories it made unreadable. Never raises."""
+    stack = [path]
+    while stack:
+        here = stack.pop()
+        try:
+            os.chmod(here, 0o700)
+            for entry in os.scandir(here):
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append(entry.path)
+        except OSError:
+            pass
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def _group_alive(pgid):

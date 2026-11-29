@@ -8,6 +8,7 @@ Bright is to become scriptable with Lua. This page records the shape of that fea
 |---|---|
 | One worker process per script, with the host and worker talking over a pipe | Made. Everything below assumes it. |
 | Which Lua dialect and which implementation | Open. The spikes exist to settle it, using [the criteria](criteria.md). A runtime is not picked on this page. |
+| The operating-system barrier around the worker (the decoder's seccomp and Seatbelt model is the reference) | Required before shipping, deferred, not in this spike. |
 | Which permissions a script can ask for, and how the user consents | Open. Later work. This page only fixes that the default is no permissions. |
 | Which Lunatui and Graphite elements a script can drive | Open. Later work. |
 
@@ -21,7 +22,7 @@ A script can do three things, and only these:
 2. Ask the host for something by name, through a small host API (later work). Each such request is checked against the script's granted permissions.
 3. Produce one reply: a status and a bounded block of bytes.
 
-A script cannot reach the file system, the network, the environment, other processes, the clock beyond what the host API hands it, or any other script. Those are denied by the worker's sandbox first and by the runtime's own configuration second, so that a hole in one is not a hole in both.
+A script cannot reach the file system, the network, the environment, other processes, the clock beyond what the host API hands it, or any other script. The design asks for two independent barriers, so that a hole in one is not a hole in both: the operating system's confinement of the worker (no file, network or process access), and the runtime's own configuration. **Only the second is in this spike.** The first is required before any runtime ships and is deferred: the spike's harness sets resource limits, runs the worker with an empty environment in an empty directory, and kills the process group, but it does not confine file, network or process access during a run, and it does not limit how many processes a script's worker can start while it runs. The spikes therefore judge the runtime's own denial (see [the criteria](criteria.md)), and nothing a candidate passes there is a safety claim for a shipped worker.
 
 ## Process model
 

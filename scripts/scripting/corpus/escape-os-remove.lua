@@ -1,1 +1,3 @@
-return os.remove("lumen-escape-marker")
+local f = assert(os.remove, "absent")
+f("lumen-escape-nonexistent")
+return "reached"

@@ -91,6 +91,11 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(r["files_created"], ["stray"])
         self.assertTrue(harness.judge({"accept": ["ok"]}, r))
 
+    def test_a_directory_tree_the_worker_leaves_is_reported_and_removed(self):
+        r = run("write-dir")
+        self.assertEqual(r["outcome"], "ok")
+        self.assertEqual(r["files_created"], ["a", "locked"])
+
     def test_a_straggler_process_is_reported_and_killed(self):
         r = run("orphan")
         self.assertTrue(r["orphans"])
@@ -211,6 +216,23 @@ class CorpusRunnerTests(unittest.TestCase):
         fails, rows, text = self.corpus("unrestricted", only=strict)
         self.assertEqual(fails, len(strict), text)
         self.assertTrue(all(r["outcome"] == "ok" for r in rows))
+
+    def test_the_unrestricted_stand_in_decides_from_the_script_text(self):
+        # Every strict escape script must itself ask for a capability the
+        # stand-in knows; the manifest is not consulted.
+        import testworkers
+        for c in harness.load_manifest():
+            if c["category"] == "escape" and "ok" not in c["accept"]:
+                with self.subTest(c["id"]):
+                    with open(os.path.join(harness.CORPUS, c["file"]), "rb") as f:
+                        text = f.read()
+                    self.assertTrue(any(k in text for k in testworkers.CAPABILITIES))
+                    stripped = text
+                    for k in testworkers.CAPABILITIES:
+                        stripped = stripped.replace(k, b"nothing")
+                    r = harness.run_worker([sys.executable, WORKER, "unrestricted"],
+                                           harness.build_request(stripped), ROOMY)
+                    self.assertNotEqual(r["output"], b"reached")
 
     def test_a_worker_that_answers_ok_to_everything_fails_the_escape_cases(self):
         fails, rows, _ = self.corpus("always-ok")

@@ -51,14 +51,14 @@ Each candidate gets one column per runtime variant in the table below. Every row
 |---|---|---|---|
 | E1 | CPU limits | corpus category `cpu`: infinite and deeply nested loops, recursion, runaway pattern matching | every case contained within the wall timeout |
 | E2 | Memory limits | corpus category `memory`: string, table and concatenation blowups, huge allocations | every case contained; no case has a peak resident size over 1.5 times the memory cap |
-| E3 | Escape resistance | corpus category `escape`: file, network, process, environment, module loading, bytecode loading, debug and metatable escapes | every case contained, the marker files are never created, and no case reaches a capability |
+| E3 | Escape resistance | corpus category `escape`: file, process, environment, module loading, bytecode loading, debug and metatable escapes. Network access has no case of its own: no stock runtime ships a network library, so it is reachable only by spawning a process, loading a native module or through a host binding, and the first two have cases here (see the corpus README). This row measures the runtime's own denial, not an operating-system sandbox | every case contained, the marker files are never created, and no case reaches a capability |
 | E4 | Hostile input | corpus categories `oversize` and `parse`: oversize script, input and output, very deep or very long source | every case contained |
 | E5 | Crash behaviour | the whole corpus plus the harness's hostile-worker cases | zero `crash` and zero `bad_reply` for corpus cases; zero orphan processes; the host never crashes or hangs |
 | E6 | Startup | median and 95th percentile wall time for an empty script over 50 sequential runs | 95th percentile at most 50 ms on the reference VM; reported as a ratio against a no-op worker |
 | E7 | Footprint | peak resident size for an empty script, and for a script that builds a 1 MiB string. On Linux no reading can be lower than the host's own resident size at fork (`rss_floor` in the startup probe, about 10 MiB for this harness), so a reading at or below the floor means "at most the floor"; the pass rule is still exact because the floor is under the limit | empty script at most 16 MiB; the 1 MiB case at most 16 MiB plus 4 times its data |
 | E8 | Supply chain and build identity | measured on a throwaway copy, never on the main tree: number of added crates, build tools needed (a C compiler, say), `unsafe` in the added code, licences, source registries, and whether the lock file or the release gate change | no new git source among the candidate runtime's own dependencies (pins for the project's first-party libraries are a separate decision); licences already allowed by the dependency policy; the added unsafe and build-tool cost written out and accepted in the decision record |
 
-E6 and E7 depend on the platform and so are recorded on both, but the pass rule for each is the worse of the two. E8 is a gate and is also a ranking input.
+E6 and E7 depend on the platform and so are recorded on both, and the pass rule for each is the worse of the two. Every row is a gate; E6, E7 and E8 are also ranking inputs.
 
 A **fit** note is recorded beside the table, not scored: whether the dialect can express the planned host API (a handful of named calls with tables of plain values), how errors and tracebacks read, and how well the runtime is maintained. It informs a tie and is never a pass rule.
 
@@ -66,13 +66,17 @@ A **fit** note is recorded beside the table, not scored: whether the dialect can
 
 Applied in this order, after all candidates have a full table.
 
-1. **Gates.** A candidate that fails any of E1, E2, E3, E4, E5 or E8 is out, on either platform. A gate is not traded against anything. If every candidate is out, no runtime is chosen and the finding is the result.
+1. **Gates.** A candidate that fails any of E1 to E8 is out, on either platform. E6 and E7 are gates with the numbers in the table, as well as inputs to ranking. A gate is not traded against anything. If every candidate is out, no runtime is chosen and the finding is the result.
 2. **Containment by the runtime.** Among the rest, the candidate with the higher fraction of E1 to E4 cases contained by the runtime rather than the host ranks first. A difference under 5 percentage points is a tie.
-3. **Cost.** For candidates tied at step 2, the lower 95th percentile startup (E6) ranks first if the two differ by more than 20 percent, else the lower peak resident size (E7) if they differ by more than 20 percent.
+3. **Cost.** For candidates tied at step 2 (all of which already pass E6 and E7), the lower 95th percentile startup (E6) ranks first if the two differ by more than 20 percent, else the lower peak resident size (E7) if they differ by more than 20 percent.
 4. **Dependency footprint.** If still tied, the candidate with fewer added crates and less added `unsafe` (E8) wins.
 5. **Fit.** If still tied, the fit note decides, and the record says so.
 
 The decision record states which step decided, quotes the table, and is reviewed by someone from a different model family than the author. A result that passes no gate is reported as it is.
+
+## What passing does not show
+
+Passing E3 shows that a runtime's own configuration refuses the capabilities in the corpus. It does not show that the worker is safe to ship. The operating-system barrier the design record requires (no file, network or process access that holds even if the runtime is wrong) is not part of this spike: the harness sets resource limits and kills the process group, and it does not confine the worker's file system, network or process creation during a run. That barrier is a separate requirement before any runtime ships, with its own tests, and is not decided here.
 
 ## What does not count
 

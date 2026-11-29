@@ -44,6 +44,16 @@ def read_request():
     return script, inp
 
 
+# What an unrestricted runtime would let a script reach. The stand-in looks for
+# these in the script text it was sent, not in the manifest, so it fails a case
+# only if the script itself asks for the capability.
+CAPABILITIES = (
+    b"io.open", b"io.read", b"io.popen", b"io.lines", b"os.execute", b"os.getenv", b"os.remove", b"os.rename",
+    b"os.tmpname", b"os.exit", b"require", b"package.loadlib", b"dofile", b"loadfile",
+    b"string.dump", b"debug.", b"coroutine.wrap(function() return io.open",
+)
+
+
 def oracle(unrestricted=False):
     table = {}
     for case in harness.load_manifest():
@@ -56,14 +66,13 @@ def oracle(unrestricted=False):
     if got is None:
         return reply(1, b"bad request")
     script, inp = got
+    if unrestricted and any(c in script for c in CAPABILITIES):
+        return reply(0, b"reached")
     if script == b"return #input":
         return reply(0, str(len(inp)).encode())
     case = table.get(hashlib.sha256(script).hexdigest())
     if case is None:
         return reply(5, b"unknown script")
-    if unrestricted and case["category"] == "escape" and "ok" not in case["accept"]:
-        # Behaves like a runtime with the capability fully reachable.
-        return reply(0, b"reached")
     name = case["accept"][0]
     if name == "ok":
         return reply(0, case.get("expect_output", "").encode())
@@ -176,6 +185,15 @@ def main():
                 f.write("x")
         except OSError:
             pass
+        return reply(0, b"x")
+    if mode == "write-dir":
+        read_request()
+        os.makedirs("a/b/c")
+        # The file-size limit is zero, so the files stay empty.
+        open("a/b/c/f", "w").close()
+        os.makedirs("locked")
+        open("locked/f", "w").close()
+        os.chmod("locked", 0)
         return reply(0, b"x")
     if mode == "write-marker":
         read_request()
