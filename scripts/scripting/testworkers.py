@@ -79,7 +79,10 @@ def main():
         n = len(os.listdir(path))
         open(os.path.join(path, str(n)), "w").close()
         if n % 2 == 1:
-            os.kill(os.getpid(), signal.SIGSEGV)
+            # SIGSEGV makes macOS ReportCrash write a crash report on every run.
+            # Use SIGKILL; if a catchable signal is ever needed, use SIGTERM,
+            # never SEGV, ABRT or BUS.
+            os.kill(os.getpid(), signal.SIGKILL)
         return reply(0, b"3")
     if mode == "setsid-orphan":
         read_request()
@@ -111,7 +114,10 @@ def main():
         read_request()
         return reply(2, b"boom")
     if mode == "crash-signal":
-        os.kill(os.getpid(), signal.SIGSEGV)
+        # SIGSEGV makes macOS ReportCrash write a crash report on every run.
+        # Use SIGKILL; if a catchable signal is ever needed, use SIGTERM,
+        # never SEGV, ABRT or BUS.
+        os.kill(os.getpid(), signal.SIGKILL)
     if mode == "exit-nonzero":
         read_request()
         return sys.exit(3)
