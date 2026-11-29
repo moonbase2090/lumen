@@ -292,6 +292,31 @@ class CorpusRunnerTests(unittest.TestCase):
         self.assertNotIn(os.path.expanduser("~"), text)
 
 
+class LuaVersionGateTests(unittest.TestCase):
+    def test_only_a_lua_54_banner_passes(self):
+        self.assertTrue(is_lua54("Lua 5.4.6  Copyright (C) 1994-2023 Lua.org, PUC-Rio\n"))
+        for banner in ("Lua 5.3.6  Copyright (C) 1994-2020 Lua.org, PUC-Rio\n", "Lua 5.1.5  Copyright",
+                       "Lua 5.5.0  Copyright", "LuaJIT 2.1.0-beta3 -- Copyright", "Lua 5.40", "", "lua 5.4.6"):
+            with self.subTest(banner):
+                self.assertFalse(is_lua54(banner))
+
+
+class StrayDetectionFailureTests(unittest.TestCase):
+    def test_a_failing_ps_is_an_error_not_an_empty_answer(self):
+        base = tempfile.gettempdir()
+        before = {n for n in os.listdir(base) if n.startswith("scripting-spike-")}
+        real = harness.PS_COMMAND
+        harness.PS_COMMAND = ["/usr/bin/false"] if os.path.exists("/usr/bin/false") else ["/bin/false"]
+        try:
+            with self.assertRaises(RuntimeError):
+                harness.run_worker([sys.executable, WORKER, "echo"], harness.build_request(b"x"), FAST,
+                                   detect_strays=True)
+        finally:
+            harness.PS_COMMAND = real
+        after = {n for n in os.listdir(base) if n.startswith("scripting-spike-")}
+        self.assertEqual(after - before, set(), "no scratch directory is left behind")
+
+
 class RepeatTests(unittest.TestCase):
     def test_each_case_runs_the_fixed_number_of_times(self):
         self.assertEqual(harness.RUNS_PER_CASE, 5)
@@ -319,12 +344,17 @@ def find_lua54():
             continue
         try:
             said = subprocess.run([path, "-v"], capture_output=True, text=True, timeout=10,
-                                  env={}).stdout + ""
+                                  env={}).stdout
         except (OSError, subprocess.SubprocessError):
             continue
-        if said.startswith("Lua 5.4"):
+        if is_lua54(said):
             return path
     return None
+
+
+def is_lua54(version_output):
+    """True for the banner of a Lua 5.4 interpreter and for nothing else."""
+    return version_output.startswith("Lua 5.4.")
 
 
 LUA = find_lua54()

@@ -74,7 +74,9 @@ jobs:
       - name: In-repo link check tests
         run: scripts/test-check-repo-links.sh
       - name: Install a stock Lua 5.4 for the scripting harness tests
-        run: sudo apt-get install -y --no-install-recommends lua5.4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.4
       - name: Scripting spike harness tests
         run: scripts/scripting/test-harness.py
       - name: PII / secret scan (repo text and built site)
