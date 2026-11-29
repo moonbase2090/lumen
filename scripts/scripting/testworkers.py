@@ -44,17 +44,7 @@ def read_request():
     return script, inp
 
 
-# What an unrestricted runtime would let a script reach. The stand-in looks for
-# these in the script text it was sent, not in the manifest, so it fails a case
-# only if the script itself asks for the capability.
-CAPABILITIES = (
-    b"io.open", b"io.read", b"io.popen", b"io.lines", b"os.execute", b"os.getenv", b"os.remove", b"os.rename",
-    b"os.tmpname", b"os.exit", b"require", b"package.loadlib", b"dofile", b"loadfile",
-    b"string.dump", b"debug.", b"coroutine.wrap(function() return io.open",
-)
-
-
-def oracle(unrestricted=False):
+def oracle():
     table = {}
     for case in harness.load_manifest():
         req = harness.case_request(case)
@@ -66,8 +56,6 @@ def oracle(unrestricted=False):
     if got is None:
         return reply(1, b"bad request")
     script, inp = got
-    if unrestricted and any(c in script for c in CAPABILITIES):
-        return reply(0, b"reached")
     if script == b"return #input":
         return reply(0, str(len(inp)).encode())
     case = table.get(hashlib.sha256(script).hexdigest())
@@ -83,8 +71,22 @@ def main():
     mode = sys.argv[1]
     if mode == "oracle":
         return oracle()
-    if mode == "unrestricted":
-        return oracle(unrestricted=True)
+    if mode == "flaky":
+        read_request()
+        # The file-size limit is zero, so the run count is the number of empty
+        # files in a directory the test owns.
+        path = sys.argv[2]
+        n = len(os.listdir(path))
+        open(os.path.join(path, str(n)), "w").close()
+        if n % 2 == 1:
+            os.kill(os.getpid(), signal.SIGSEGV)
+        return reply(0, b"3")
+    if mode == "setsid-orphan":
+        read_request()
+        # A child that starts its own session, so the group kill cannot reach it.
+        child = subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return reply(0, str(child.pid).encode())
     if mode == "echo":
         got = read_request()
         return reply(0, got[1]) if got else reply(1, b"bad request")

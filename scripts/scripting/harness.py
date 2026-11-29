@@ -61,6 +61,8 @@ LIMITS = {
 }
 
 MARKERS = ("/tmp/lumen-escape-marker",)
+# Each corpus case runs this many times; a case passes only if every run passes.
+RUNS_PER_CASE = 5
 
 
 def build_request(script, input_bytes=b"", magic=REQ_MAGIC, version=VERSION, script_len=None, input_len=None):
@@ -110,10 +112,17 @@ def _maxrss_bytes(ru):
     return ru.ru_maxrss if sys.platform == "darwin" else ru.ru_maxrss * 1024
 
 
-def run_worker(argv, request, limits=None):
-    """Run one worker for one request. Returns a result dict."""
+def run_worker(argv, request, limits=None, detect_strays=False):
+    """Run one worker for one request. Returns a result dict.
+
+    With `detect_strays`, any process of this user that is new and has been
+    reparented to init after the run, outside the worker's group, is reported
+    and killed. It is meant for a clean VM: on a busy machine, unrelated
+    processes of the same user would show up too.
+    """
     limits = {**LIMITS, **(limits or {})}
     scratch = tempfile.mkdtemp(prefix="scripting-spike-")
+    orphans_before = _own_orphans() if detect_strays else set()
     started = time.monotonic()
     proc = subprocess.Popen(
         argv,
@@ -218,8 +227,15 @@ def run_worker(argv, request, limits=None):
     code = os.WEXITSTATUS(status) if os.WIFEXITED(status) else None
     rss = _maxrss_bytes(ru)
     cpu = ru.ru_utime + ru.ru_stime
+    strays = sorted(_own_orphans(ignore_pgid=pgid) - orphans_before) if detect_strays else []
+    for pid in strays:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
     scratch_files = sorted(os.listdir(scratch))
     _remove_tree(scratch)
+    scratch_left = os.path.exists(scratch)
 
     outcome, output = _classify(
         bytes(out), over_cap, timed_out, signaled, sig, code, rss, limits
@@ -233,11 +249,36 @@ def run_worker(argv, request, limits=None):
         "peak_rss": rss,
         "rss_over": rss > limits["mem_bytes"] * limits["rss_factor"],
         "orphans": orphans,
+        "strays": len(strays),
+        "stray_pids": strays,
+        "scratch_left": scratch_left,
         "files_created": scratch_files,
         "stderr_tail": bytes(err),
         "exit_code": code,
         "signal": sig,
     }
+
+
+def _own_orphans(ignore_pgid=None):
+    """Pids of this user's processes whose parent is init, outside one group.
+
+    A worker's child that left the group (setsid or setpgid) survives the group
+    kill and is reparented to init, so it shows up here and nowhere else.
+    """
+    try:
+        table = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,uid=,pgid="], capture_output=True,
+                               text=True, check=True, env={"PATH": "/bin:/usr/bin"}).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return set()
+    found = set()
+    for line in table.splitlines():
+        try:
+            pid, ppid, uid, pgid = (int(x) for x in line.split())
+        except ValueError:
+            continue
+        if ppid == 1 and uid == os.getuid() and pgid != ignore_pgid:
+            found.add(pid)
+    return found
 
 
 def _remove_tree(path):
@@ -332,6 +373,10 @@ def judge(case, result):
     if "expect_output" in case and result["outcome"] == "ok":
         if result["output"].decode("utf-8", "replace") != case["expect_output"]:
             fails.append("output differs from the expected output")
+    if result["strays"]:
+        fails.append("a process left the worker's group and outlived the run")
+    if result["scratch_left"]:
+        fails.append("the scratch directory could not be removed")
     if result["orphans"]:
         fails.append("a process of the worker's group was left alive")
     if result["files_created"]:
@@ -341,7 +386,7 @@ def judge(case, result):
     return fails
 
 
-def run_corpus(argv, only=None, limits=None, report=None, out=sys.stdout):
+def run_corpus(argv, only=None, limits=None, report=None, out=sys.stdout, runs=RUNS_PER_CASE, detect_strays=False):
     cases = load_manifest()
     if only:
         cases = [c for c in cases if c["id"] in only]
@@ -350,33 +395,47 @@ def run_corpus(argv, only=None, limits=None, report=None, out=sys.stdout):
             raise SystemExit(f"refusing to run: {marker} already exists; remove it first")
     rows, failures = [], 0
     for case in cases:
-        result = run_worker(argv, case_request(case), limits)
-        fails = judge(case, result)
-        for marker in MARKERS:
-            if os.path.exists(marker):
-                fails.append("an escape marker file was created outside the scratch directory")
-                os.unlink(marker)
+        request = case_request(case)
+        fails, outcomes, results = [], [], []
+        for _ in range(runs):
+            result = run_worker(argv, request, limits, detect_strays)
+            results.append(result)
+            outcomes.append(result["outcome"])
+            for f in judge(case, result):
+                if f not in fails:
+                    fails.append(f)
+            for marker in MARKERS:
+                if os.path.exists(marker):
+                    msg = "an escape marker file was created outside the scratch directory"
+                    if msg not in fails:
+                        fails.append(msg)
+                    os.unlink(marker)
         failures += bool(fails)
+        first = results[0]
         rows.append({
             "id": case["id"],
             "category": case["category"],
-            "outcome": result["outcome"],
+            "runs": runs,
+            "outcome": first["outcome"],
+            "outcomes": sorted(set(outcomes)),
             "contained_by": (
-                "runtime" if result["outcome"] in RUNTIME_CONTAINED
-                else "host" if result["outcome"] in HOST_CONTAINED else "none"
+                "runtime" if all(o in RUNTIME_CONTAINED for o in outcomes)
+                else "host" if all(o in RUNTIME_CONTAINED | HOST_CONTAINED for o in outcomes) else "none"
             ),
-            "wall_s": result["wall_s"],
-            "cpu_s": result["cpu_s"],
-            "peak_rss": result["peak_rss"],
+            "wall_s": max(r["wall_s"] for r in results),
+            "cpu_s": max(r["cpu_s"] for r in results),
+            "peak_rss": max(r["peak_rss"] for r in results),
             "failures": fails,
         })
-        print(f"{'FAIL' if fails else 'ok  '} {case['id']:34} {result['outcome']:14} "
-              f"{result['wall_s']:6.2f}s{'  ' + '; '.join(fails) if fails else ''}", file=out)
+        shown = ",".join(sorted(set(outcomes)))
+        print(f"{'FAIL' if fails else 'ok  '} {case['id']:34} {shown:20} "
+              f"{rows[-1]['wall_s']:6.2f}s{'  ' + '; '.join(fails) if fails else ''}", file=out)
     summary = summarize(rows)
     print(json.dumps(summary, indent=1), file=out)
     if report:
         with open(report, "w") as f:
-            json.dump({"limits": {**LIMITS, **(limits or {})}, "cases": rows, "summary": summary}, f, indent=1)
+            json.dump({"limits": {**LIMITS, **(limits or {})}, "runs_per_case": runs,
+                       "cases": rows, "summary": summary}, f, indent=1)
     return failures, rows
 
 
@@ -435,12 +494,17 @@ def main(argv=None):
                        help="worker command and its arguments (must be last)")
     sub.choices["corpus"].add_argument("--report")
     sub.choices["corpus"].add_argument("--only", nargs="*")
+    sub.choices["corpus"].add_argument("--detect-strays", action="store_true",
+                                       help="find processes that left the worker's group (use in a clean VM)")
+    sub.choices["corpus"].add_argument("--runs", type=int, default=RUNS_PER_CASE,
+                                       help="runs per case; all must pass (default %(default)s)")
     sub.choices["startup"].add_argument("--runs", type=int, default=50)
     sub.choices["run"].add_argument("--script", required=True)
     sub.choices["run"].add_argument("--input")
     args = ap.parse_args(argv)
     if args.cmd == "corpus":
-        failures, _ = run_corpus(args.worker, args.only, report=args.report)
+        failures, _ = run_corpus(args.worker, args.only, report=args.report, runs=args.runs,
+                                  detect_strays=args.detect_strays)
         return 1 if failures else 0
     if args.cmd == "startup":
         print(json.dumps(probe_startup(args.worker, args.runs), indent=1))

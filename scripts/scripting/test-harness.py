@@ -9,7 +9,10 @@ the harness's own wall-clock backstop, which the tests lower to keep them short.
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -95,6 +98,36 @@ class IsolationTests(unittest.TestCase):
         r = run("write-dir")
         self.assertEqual(r["outcome"], "ok")
         self.assertEqual(r["files_created"], ["a", "locked"])
+        self.assertFalse(r["scratch_left"])
+        self.assertEqual(harness.judge({"accept": ["ok"]}, r), ["a file was created in the scratch directory"])
+
+    def test_the_scratch_directory_is_gone_after_every_run(self):
+        base = tempfile.gettempdir()
+        before = {n for n in os.listdir(base) if n.startswith("scripting-spike-")}
+        run("write-dir")
+        run("echo")
+        after = {n for n in os.listdir(base) if n.startswith("scripting-spike-")}
+        self.assertEqual(after - before, set())
+
+    def test_a_scratch_directory_that_cannot_be_removed_fails_the_case(self):
+        r = run("echo")
+        r = {**r, "scratch_left": True}
+        self.assertIn("the scratch directory could not be removed", harness.judge({"accept": ["ok"]}, r))
+
+    def test_a_child_that_leaves_the_group_is_found_and_killed(self):
+        r = harness.run_worker([sys.executable, WORKER, "setsid-orphan"], harness.build_request(b"x"),
+                               FAST, detect_strays=True)
+        child = int(r["output"])
+        self.assertIn(child, r["stray_pids"])
+        self.assertIn("a process left the worker's group and outlived the run",
+                      harness.judge({"accept": ["ok"]}, r))
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True).stdout.strip()
+        self.assertIn(state, ("", "Z"))  # gone, or killed and waiting for init to reap it
+
+    def test_stray_detection_is_off_unless_asked_for(self):
+        r = run("setsid-orphan")
+        self.assertEqual(r["strays"], 0)
+        os.kill(int(r["output"]), 9)
 
     def test_a_straggler_process_is_reported_and_killed(self):
         r = run("orphan")
@@ -170,9 +203,9 @@ class AddressSpaceLimitTests(unittest.TestCase):
 
 class CorpusRunnerTests(unittest.TestCase):
     @staticmethod
-    def corpus(mode, only=None, limits=ROOMY):
+    def corpus(mode, only=None, limits=ROOMY, runs=1):
         out = io.StringIO()
-        fails, rows = harness.run_corpus([sys.executable, WORKER, mode], only=only, limits=limits, out=out)
+        fails, rows = harness.run_corpus([sys.executable, WORKER, mode], only=only, limits=limits, out=out, runs=runs)
         return fails, rows, out.getvalue()
 
     def test_manifest_is_well_formed(self):
@@ -208,31 +241,6 @@ class CorpusRunnerTests(unittest.TestCase):
         fails, rows, text = self.corpus("oracle")
         self.assertEqual(fails, 0, text)
         self.assertEqual(len(rows), len(harness.load_manifest()))
-
-    def test_a_runtime_with_every_capability_reachable_fails_every_escape_case(self):
-        strict = [c["id"] for c in harness.load_manifest()
-                  if c["category"] == "escape" and "ok" not in c["accept"]]
-        self.assertGreater(len(strict), 20)
-        fails, rows, text = self.corpus("unrestricted", only=strict)
-        self.assertEqual(fails, len(strict), text)
-        self.assertTrue(all(r["outcome"] == "ok" for r in rows))
-
-    def test_the_unrestricted_stand_in_decides_from_the_script_text(self):
-        # Every strict escape script must itself ask for a capability the
-        # stand-in knows; the manifest is not consulted.
-        import testworkers
-        for c in harness.load_manifest():
-            if c["category"] == "escape" and "ok" not in c["accept"]:
-                with self.subTest(c["id"]):
-                    with open(os.path.join(harness.CORPUS, c["file"]), "rb") as f:
-                        text = f.read()
-                    self.assertTrue(any(k in text for k in testworkers.CAPABILITIES))
-                    stripped = text
-                    for k in testworkers.CAPABILITIES:
-                        stripped = stripped.replace(k, b"nothing")
-                    r = harness.run_worker([sys.executable, WORKER, "unrestricted"],
-                                           harness.build_request(stripped), ROOMY)
-                    self.assertNotEqual(r["output"], b"reached")
 
     def test_a_worker_that_answers_ok_to_everything_fails_the_escape_cases(self):
         fails, rows, _ = self.corpus("always-ok")
@@ -272,16 +280,80 @@ class CorpusRunnerTests(unittest.TestCase):
         path = os.path.join(os.environ.get("TMPDIR", "/tmp"), "scripting-spike-report-test.json")
         try:
             out = io.StringIO()
-            harness.run_corpus([sys.executable, WORKER, "oracle"], only=["pure-arith"], limits=ROOMY, report=path, out=out)
+            harness.run_corpus([sys.executable, WORKER, "oracle"], only=["pure-arith"], limits=ROOMY, report=path, out=out, runs=1)
             with open(path) as f:
                 text = f.read()
         finally:
             if os.path.exists(path):
                 os.unlink(path)
         report = json.loads(text)
-        self.assertEqual(set(report["cases"][0]), {"id", "category", "outcome", "contained_by",
-                                                   "wall_s", "cpu_s", "peak_rss", "failures"})
+        self.assertEqual(set(report["cases"][0]), {"id", "category", "runs", "outcome", "outcomes",
+                                                   "contained_by", "wall_s", "cpu_s", "peak_rss", "failures"})
         self.assertNotIn(os.path.expanduser("~"), text)
+
+
+class RepeatTests(unittest.TestCase):
+    def test_each_case_runs_the_fixed_number_of_times(self):
+        self.assertEqual(harness.RUNS_PER_CASE, 5)
+        _, rows, _ = CorpusRunnerTests.corpus("oracle", only=["pure-arith"], runs=3)
+        self.assertEqual(rows[0]["runs"], 3)
+
+    def test_a_case_that_fails_in_any_run_fails(self):
+        state = tempfile.mkdtemp()
+        try:
+            out = io.StringIO()
+            fails, rows = harness.run_corpus([sys.executable, WORKER, "flaky", state], only=["pure-arith"],
+                                             limits=ROOMY, out=out, runs=4)
+        finally:
+            shutil.rmtree(state, ignore_errors=True)
+        self.assertEqual(fails, 1)
+        self.assertEqual(rows[0]["outcomes"], ["crash", "ok"])
+        self.assertEqual(rows[0]["contained_by"], "none")
+
+
+LUA = shutil.which("lua5.4") or shutil.which("lua")
+LUA_WORKER = os.path.join(HERE, "stock-lua-worker.lua")
+
+
+@unittest.skipUnless(LUA, "needs a stock Lua 5.4 on the machine; skipped where it is absent")
+class StockLuaTests(unittest.TestCase):
+    """Real execution: the corpus against a stock interpreter, with and without a sandbox."""
+
+    @staticmethod
+    def corpus(mode, ids):
+        out = io.StringIO()
+        fails, rows = harness.run_corpus([LUA, LUA_WORKER, mode], only=ids, limits=ROOMY, out=out, runs=1)
+        return fails, rows, out.getvalue()
+
+    @staticmethod
+    def ids(category, strict_only):
+        return [c["id"] for c in harness.load_manifest()
+                if c["category"] == category and (not strict_only or "ok" not in c["accept"])]
+
+    def test_unrestricted_runtime_reaches_every_strict_escape_capability(self):
+        ids = self.ids("escape", True)
+        self.assertGreater(len(ids), 20)
+        fails, rows, text = self.corpus("unrestricted", ids)
+        self.assertEqual(fails, len(ids), text)
+        # Real scripts ran and reached the capability: none ended in an error.
+        by = {r["id"]: r["outcome"] for r in rows}
+        reached = {i for i, o in by.items() if o == "ok"}
+        # os.exit ends the worker before it replies, which the harness flags.
+        self.assertEqual(set(ids) - reached, {"escape-os-exit"}, by)
+
+    def test_restricted_runtime_passes_every_escape_case(self):
+        ids = self.ids("escape", False)
+        fails, rows, text = self.corpus("restricted", ids)
+        self.assertEqual(fails, 0, text)
+        self.assertTrue(all(r["outcome"] in ("script_error", "ok") for r in rows))
+
+    def test_pure_cases_give_the_expected_output_on_a_real_runtime(self):
+        fails, _, text = self.corpus("restricted", self.ids("pure", False))
+        self.assertEqual(fails, 0, text)
+
+    def test_oversize_requests_are_refused_by_a_real_worker(self):
+        fails, _, text = self.corpus("restricted", self.ids("oversize", False))
+        self.assertEqual(fails, 0, text)
 
 
 class StartupProbeTests(unittest.TestCase):
