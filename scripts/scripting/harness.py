@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import resource
+import platform
 import selectors
 import shutil
 import signal
@@ -115,13 +116,15 @@ def _maxrss_bytes(ru):
 def run_worker(argv, request, limits=None, detect_strays=False):
     """Run one worker for one request. Returns a result dict.
 
-    With `detect_strays`, any process of this user that is new and has been
-    reparented to init after the run, outside the worker's group, is reported
-    and killed. It is meant for a clean VM: on a busy machine, unrelated
+    With `detect_strays`, a process the worker left behind outside its group
+    (it called `setsid` or `setpgid` and outlived the run) is reported and
+    killed. See `_own_orphans` for what counts and when it is safe to use. It is meant for a clean VM: on a busy machine, unrelated
     processes of the same user would show up too.
     """
     limits = {**LIMITS, **(limits or {})}
     scratch = tempfile.mkdtemp(prefix="scripting-spike-")
+    if detect_strays:
+        _become_subreaper()
     orphans_before = _own_orphans() if detect_strays else set()
     started = time.monotonic()
     proc = subprocess.Popen(
@@ -231,6 +234,8 @@ def run_worker(argv, request, limits=None, detect_strays=False):
     for pid in strays:
         try:
             os.kill(pid, signal.SIGKILL)
+            if _SUBREAPER:
+                os.waitpid(pid, 0)  # it is our child now; reap it
         except OSError:
             pass
     scratch_files = sorted(os.listdir(scratch))
@@ -259,26 +264,54 @@ def run_worker(argv, request, limits=None, detect_strays=False):
     }
 
 
-def _own_orphans(ignore_pgid=None):
-    """Pids of this user's processes whose parent is init, outside one group.
+_SUBREAPER = False
 
-    A worker's child that left the group (setsid or setpgid) survives the group
-    kill and is reparented to init, so it shows up here and nowhere else.
+
+def _become_subreaper():
+    """On Linux, adopt orphaned descendants, so that a worker's child that left
+    its group and outlived it becomes a child of the harness instead of
+    whatever the system hands orphans to. Returns whether it worked."""
+    global _SUBREAPER
+    if not _SUBREAPER and sys.platform.startswith("linux"):
+        import ctypes
+        PR_SET_CHILD_SUBREAPER = 36
+        libc = ctypes.CDLL(None, use_errno=True)
+        _SUBREAPER = libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0
+    return _SUBREAPER
+
+
+def _own_orphans(ignore_pgid=None):
+    """Pids of processes a worker left behind outside its group.
+
+    On Linux the harness is a subreaper, so these are descendants of the
+    harness. Elsewhere they are new processes of this user that were handed to
+    init. Only these are ever killed: nothing else on the machine is touched,
+    though on a busy machine without subreaping an unrelated new process of the
+    same user that is handed to init would count. Use it in a clean VM.
     """
-    try:
-        table = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,uid=,pgid="], capture_output=True,
-                               text=True, check=True, env={"PATH": "/bin:/usr/bin"}).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return set()
-    found = set()
+    ps = subprocess.Popen(["ps", "-A", "-o", "pid=,ppid=,uid=,pgid="], stdout=subprocess.PIPE, text=True,
+                          env={"PATH": "/bin:/usr/bin"})
+    table = ps.communicate()[0]
+    rows = {}
     for line in table.splitlines():
         try:
             pid, ppid, uid, pgid = (int(x) for x in line.split())
         except ValueError:
             continue
-        if ppid == 1 and uid == os.getuid() and pgid != ignore_pgid:
-            found.add(pid)
-    return found
+        if pid != ps.pid:
+            rows[pid] = (ppid, uid, pgid)
+    if _SUBREAPER:
+        mine, grew = {os.getpid()}, True
+        while grew:
+            grew = False
+            for pid, (ppid, _, _) in rows.items():
+                if ppid in mine and pid not in mine:
+                    mine.add(pid)
+                    grew = True
+        mine.discard(os.getpid())
+        return {pid for pid in mine if rows[pid][2] != ignore_pgid}
+    return {pid for pid, (ppid, uid, pgid) in rows.items()
+            if ppid == 1 and uid == os.getuid() and pgid != ignore_pgid}
 
 
 def _remove_tree(path):
@@ -476,6 +509,8 @@ def probe_startup(argv, runs, limits=None):
     walls.sort()
     p95 = walls[min(len(walls) - 1, int(0.95 * len(walls)))]
     return {
+        "guest_cpus": os.cpu_count(),
+        "guest_os": f"{platform.system()} {platform.release()} {platform.machine()}",
         "runs": runs,
         "wall_median_s": statistics.median(walls),
         "wall_p95_s": p95,
