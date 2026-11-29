@@ -11,3 +11,6 @@ __pycache__/
 
 # Coverage output from instrumented test runs
 *.profraw
+
+# Scripting spike worker build output
+/scripts/scripting/lua-worker/target*/
