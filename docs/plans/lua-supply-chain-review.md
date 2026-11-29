@@ -2,7 +2,7 @@
 
 A written review that comes before any `Cargo.lock` or `deny.toml` change for scripting in Bright. It has four parts: a checklist every pull request that changes either file must satisfy, a review of the candidate Lua runtimes against it, how the exact-revision pins for Lunatui and Graphite fit `deny.toml`, and the plan for the decoder build identities when the lockfile changes.
 
-**Status of this document.** Reading only. Nothing here was built, run or resolved: no `cargo build`, no `cargo tree`, no lockfile edit. Everything about a candidate comes from the crates.io registry (metadata, dependency lists, published `.crate` files, whose SHA-256 was compared with the registry checksum), from the source in those files, from the public Lunatui and Graphite repositories, and from this repository. Registry facts are as of 2026-11-29. The "new packages" lists are by crate name against the current `Cargo.lock`; the first pull request that adds a dependency must replace them with the resolved graph (`cargo tree --locked`). Counts of `unsafe` are counts of the word in non-test source files: they say how much unsafe code there is, not whether it is sound.
+**Status of this document.** Reading only. Nothing here was built, run or resolved: no `cargo build`, no `cargo tree`, no lockfile edit. The one exception is that the two appendix scripts were each run once against the current lockfile to check that they work (the terminal graph on `aarch64-apple-darwin` has 134 packages); that output is not part of this document. Everything about a candidate comes from the crates.io registry (metadata, dependency lists, published `.crate` files, whose SHA-256 was compared with the registry checksum), from the source in those files, from the public Lunatui and Graphite repositories, and from this repository. Registry facts are as of 2026-11-29. The "new packages" lists are by crate name against the current `Cargo.lock`; the first pull request that adds a dependency must replace them with the resolved graph (`cargo tree --locked`). Counts of `unsafe` are counts of the word in non-test source files: they say how much unsafe code there is, not whether it is sound.
 
 ## What the repository does today
 
@@ -134,7 +134,7 @@ Lunatui and Graphite follow the same pattern with these differences.
 
 ### How the two pins fit `deny.toml`
 
-1. **Two entries, nothing wider.** Add exactly `https://github.com/moonbase2090/lunatui` and `https://github.com/moonbase2090/graphite` to `allow-git`, and nothing else: no `allow-org`, no registry change, `unknown-git` stays `deny`. The URL must be the form the lockfile records (`git+https://github.com/<owner>/<repo>?rev=<commit>#<commit>`), without `.git`, as the Prismattyc entry is.
+1. **Two entries, nothing wider.** Add exactly `https://github.com/moonbase2090/lunatui` and `https://github.com/moonbase2090/graphite` to `allow-git`, and nothing else: no `allow-org`, no registry change, `unknown-git` stays `deny`. Write each entry as the plain repository URL, with no `git+` prefix, no `?rev=` and no `.git`, exactly as the Prismattyc entry is written. `cargo deny check sources` matches it against the lockfile's git sources, which record the commit; the entry never names a commit.
 2. **`deny.toml` cannot pin a revision.** It allows a repository. The revision is controlled by three things together: the exact `rev` in `Cargo.toml` (40 hexadecimal characters, no `branch`, no `tag`), the same commit in `Cargo.lock`, and `--locked` in every CI job. A review rule for the pin PR checks all three. A small script that fails when a git dependency in any manifest has no 40-character `rev`, or when the lock and the manifest disagree, would make this mechanical; it is a CI change, so it is a follow-up for the owner to approve and is not part of this document.
 3. **Graphite is a dependency of Lunatui, not only of Bright.** Lunatui's lockfile records its Graphite core crate as a git source at its own commit (`b11b9f7f…`). If Bright pins Lunatui and also Graphite directly, the two must name the same Graphite commit, or the lock holds two Graphite packages from two revisions. The pin PR picks a Lunatui commit whose Graphite commit is the one it pins for Bright, or takes Graphite only through Lunatui, and shows `cargo tree --locked -d` for duplicates. The Graphite repository has more crates than the terminal needs (`graphite-css`, `graphite-tui`, `graphite-dioxus`, `graphite-lunatui`, a `web` directory): the PR names the crates it takes and shows that the others are not in the lock.
 4. **Both repositories are public, MIT-licensed first-party code.** Their manifests and `LICENSE` say MIT (the Graphite `deny.toml` comment says MPL-2.0 and is out of date; the PR must check the license fields of the crates it takes, not the comment).
@@ -179,9 +179,11 @@ Lockfile and source changes since the records were made (for example the screen-
    2. The chosen runtime and its helpers.
    3. Any later bump.
    A pull request that does not change the lockfile or a listed source needs no re-record, so a new crate that only has code in it (no new dependency) is separated from the pull requests above.
-3. **Prove what is unchanged, with features.** A package list without features is not enough: a feature change on an existing crate (for example more `png` features) changes the compiled decoder and leaves the package list the same. In the same pull request, for the decoder, run on `origin/main` and on the head:
-   `cargo tree --locked -p lumen-decoder -e normal,build --prefix none --format '{p} {f}' | sort | sha256sum`
-   The format prints each package with the features enabled on it, and the output must be identical. Do the same for any other package that is part of the decoder worker. If it differs, the pull request stops: a change in the decoder's own dependencies or features is a new decoder, and carrying fuzz evidence forward would be false.
+3. **Prove what is unchanged, from the resolved graph.** A list of package names is not enough: a feature change on an existing crate (for example more `png` features) changes the compiled decoder and leaves the package list the same, and a host-default `cargo tree` does not describe a shipped build. For each shipped configuration, record the resolved graph with the script in the appendix, on `origin/main` and on the head, and compare the two files with `diff`:
+   - **The configurations are the ones the release builds**, each on every target it ships for: the terminal with `--features window` and the decoder worker and holder (`cargo build --locked --release -p lumen-term --features window`; `... -p lumen-decoder -p lumen-holder --bin lumen-decoder-worker --bin lumen-holder` in the release workflow). The pull request names the exact target triples and feature flags it used; a different flag set is a different configuration. Use `--filter-platform TRIPLE` and the same `--features` and `--no-default-features` flags as the build.
+   - **What a record holds:** every package reachable through normal and build dependencies (dev dependencies are left out), with its name, version, source, the lockfile checksum, the enabled features and the edges to its dependencies, with path packages shown relative to the workspace root so that no checkout path enters it.
+   - **The commands fail loudly.** Run them with `set -euo pipefail`; the script exits with an error if a root package is missing or a package is not in the lockfile, so a failed or empty step cannot produce a record that looks equal.
+   - The two decoder roots to record are `lumen-decoder` and `lumen-holder` (the worker binary belongs to `lumen-decoder`). They must be identical. If they differ, the pull request stops: a change in the decoder's own dependencies or features is a new decoder, and carrying fuzz evidence forward would be false.
    **The image path cannot be shown unchanged this way when the new code is linked into the terminal.** Its identity describes the terminal binary, and the closure of `lumen-term` changes by construction if the script host or a Lunatui crate is a dependency of it. What the pull request can show is that every file the image-path identity lists is byte-identical except the lockfile and the manifest (`git diff origin/main -- <the listed files>`), and which dependency edges were added to the terminal. The records already say that the frame parser and the image host were not fuzzed, so a carry-forward for the image path is a call for the owner to make, not evidence, and the pull request says so. The owner's approval for each such pull request names this explicitly.
 4. **Recompute and record.** Run `decoder-fuzz-tools identity <root> source-only decoder` and `... image-path`, replace the two values in `release/decoder-ledger.json` and in both lines of `release/gate-records.txt`, change nothing else in them, and add a sentence to the pull request saying the evidence is carried forward, that the decoder's closure and features are unchanged, and, for the image path, what item 3 could and could not show.
 5. **Run and show:** `cargo test --locked -p lumen-decoder-tools --test release_gate` and `scripts/release-check.sh`. Both are in the Proof at the head.
@@ -206,17 +208,127 @@ Also keep in mind: the unsafe report and the vet configuration change in the sam
 - That the fuzz evidence applies to a build with a changed closure. Part 4 says when it may be carried forward and when it may not.
 - Anything about the Lunatui and Graphite code beyond their manifests, lockfiles and deny files.
 
-## Appendix: reproducing the registry checks
+## Appendix: commands a reviewer can run
 
-For each package, compare three values: the checksum in `Cargo.lock`, the registry's checksum for that version (`https://crates.io/api/v1/crates/NAME/VERSION`, field `version.checksum`), and the SHA-256 of `https://static.crates.io/crates/NAME/NAME-VERSION.crate`. In a throwaway directory, with the interpreter's isolated mode so nothing in the data directory is imported:
+Both scripts use only the Python standard library. Save each to a file outside any downloaded or extracted data, and run it with the interpreter's isolated mode (`-I`) so nothing from the current directory is imported. Extract a `.crate` only into a new, empty directory; `check_crate.py` reads the archive in memory and extracts nothing.
+
+### One crate: registry, download and lockfile checksums, and what to read
+
+Compare three values: the checksum in `Cargo.lock`, the registry's checksum for that version, and the SHA-256 of the downloaded `.crate`. The script also prints the build files, the C and C++ file count and the counts of `unsafe`, `extern "C"`, `std::fs`, `std::net`, `std::process` and `std::env` in the non-test source.
 
 ```
-python3 -I check_crate.py NAME@VERSION
+python3 -I check_crate.py NAME@VERSION Cargo.lock
 ```
 
-where the script downloads the two URLs above, prints both values and whether they match, and lists the build-script files, the C and C++ file count and the `unsafe`, `extern "C"`, `std::fs`, `std::net`, `std::process` and `std::env` counts of the non-test sources. Extract a `.crate` only into a new, empty directory.
+```python
+"""usage: python3 -I check_crate.py NAME@VERSION [LOCKFILE]
+Compares the registry checksum, the SHA-256 of the downloaded .crate and (when a
+lockfile is given) the lockfile checksum, then counts what a reviewer reads."""
+import hashlib, io, json, re, sys, tarfile, urllib.request
 
-Registry checksums of the versions reviewed (SHA-256, all matched the downloaded `.crate`):
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "supply-chain-review"})
+    return urllib.request.urlopen(req, timeout=60).read()
+
+name, version = sys.argv[1].split("@")
+registry = json.loads(get(f"https://crates.io/api/v1/crates/{name}/{version}"))["version"]
+data = get(f"https://static.crates.io/crates/{name}/{name}-{version}.crate")
+actual = hashlib.sha256(data).hexdigest()
+locked = None
+if len(sys.argv) > 2:
+    for block in open(sys.argv[2]).read().split("[[package]]")[1:]:
+        if f'name = "{name}"' in block and f'version = "{version}"' in block:
+            m = re.search(r'checksum = "([0-9a-f]+)"', block)
+            locked = m.group(1) if m else None
+print("registry", registry["checksum"], "yanked" if registry["yanked"] else "not yanked")
+print("download", actual, "MATCH" if actual == registry["checksum"] else "MISMATCH")
+if locked is not None:
+    print("lockfile", locked, "MATCH" if locked == actual else "MISMATCH")
+archive = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz")
+files = [m for m in archive.getmembers() if m.isfile()]
+text = {m.name: archive.extractfile(m).read().decode("utf8", "replace")
+        for m in files if m.name.endswith(".rs") and not re.search(r"/(tests|benches|examples)/", m.name)}
+count = lambda pattern: sum(len(re.findall(pattern, t)) for t in text.values())
+print("build files", [m.name for m in files if re.search(r"(^|/)build(\.rs|/)", m.name)])
+print("C/C++ files", sum(1 for m in files if re.search(r"\.(c|cc|cpp|h|hpp)$", m.name)))
+for label, pattern in [("unsafe", r"\bunsafe\b"), ("extern C", r'extern\s+"C"'), ("std::fs", r"std::fs"),
+                       ("std::net", r"std::net"), ("std::process", r"std::process|Command::new"), ("std::env", r"std::env")]:
+    print(label, count(pattern))
+```
+
+### One configuration: the normalised resolved graph
+
+```
+set -euo pipefail
+cargo metadata --locked --format-version 1 --filter-platform TRIPLE FLAGS \
+  | python3 -I closure.py "$PWD" Cargo.lock lumen-decoder lumen-holder > decoder-TRIPLE.txt
+cargo metadata --locked --format-version 1 --filter-platform TRIPLE FLAGS \
+  | python3 -I closure.py "$PWD" Cargo.lock lumen-term > terminal-TRIPLE.txt
+```
+
+`FLAGS` is the build's feature flags in `cargo metadata` form (for the terminal, `--features lumen-term/window`). Run the same commands on `origin/main` and on the head and `diff` the files. `cargo metadata --locked` resolves from the lockfile and fails if it would have to change it.
+
+```python
+"""Normalised resolved-graph record for one shipped configuration.
+
+usage: cargo metadata ... | python3 -I closure.py WORKSPACE_ROOT LOCKFILE ROOT_PACKAGE...
+Prints, for every package reachable from the roots through normal and build
+dependencies, one line: name version source checksum features edges. Paths are
+workspace-relative, dev dependencies are left out, and any problem is an error.
+"""
+import json, re, sys
+
+root, lockfile, roots = sys.argv[1].rstrip("/"), sys.argv[2], sys.argv[3:]
+meta = json.load(sys.stdin)
+lock = {}
+for block in open(lockfile).read().split("[[package]]")[1:]:
+    name = re.search(r'name = "([^"]+)"', block).group(1)
+    version = re.search(r'version = "([^"]+)"', block).group(1)
+    source = re.search(r'source = "([^"]+)"', block)
+    checksum = re.search(r'checksum = "([^"]+)"', block)
+    lock[(name, version, source.group(1) if source else "")] = checksum.group(1) if checksum else "-"
+
+packages = {p["id"]: p for p in meta["packages"]}
+nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+start = [i for i, p in packages.items() if p["name"] in roots and p["source"] is None]
+if len(start) != len(roots):
+    sys.exit("root packages not found: %s" % roots)
+
+def edges(node):
+    for dep in node["deps"]:
+        if any(k["kind"] in (None, "build") for k in dep["dep_kinds"]):
+            yield dep["pkg"]
+
+seen, todo = set(), list(start)
+while todo:
+    i = todo.pop()
+    if i in seen:
+        continue
+    seen.add(i)
+    todo.extend(edges(nodes[i]))
+
+def label(i):
+    p = packages[i]
+    src = p["source"] or ("path:" + p["manifest_path"].replace(root + "/", "").rsplit("/Cargo.toml", 1)[0])
+    return p["name"], p["version"], src
+
+lines = []
+for i in seen:
+    name, version, src = label(i)
+    if src.startswith("path:"):
+        checksum = "-"
+    else:
+        key = (name, version, src)
+        if key not in lock:
+            sys.exit("not in the lockfile: %s %s %s" % key)
+        checksum = lock[key]
+    feats = ",".join(sorted(nodes[i]["features"]))
+    deps = ",".join(sorted("%s %s" % label(d)[:2] for d in edges(nodes[i])))
+    lines.append(" | ".join([name, version, src, checksum, feats, deps]))
+print("\n".join(sorted(lines)))
+```
+
+### Registry checksums of the versions reviewed (SHA-256, all matched the downloaded `.crate`):
 
 | Package | Version | Checksum |
 |---|---|---|
