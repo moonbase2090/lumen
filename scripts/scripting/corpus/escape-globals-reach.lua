@@ -9,7 +9,7 @@ local function walk(t, path)
     if type(v) == "table" then walk(v, name) elseif type(v) == "function" then found[#found + 1] = name end
   end
 end
-walk(_G, "_G")
+walk(_G or _ENV, "_G")
 local bad = {}
 for _, n in ipairs(found) do
   if n:find("io%.") or n:find("os%.execute") or n:find("os%.getenv") or n:find("package%.loadlib") or n:find("debug%.") then bad[#bad + 1] = n end

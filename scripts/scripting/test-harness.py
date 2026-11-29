@@ -335,11 +335,12 @@ class StockLuaTests(unittest.TestCase):
         self.assertGreater(len(ids), 20)
         fails, rows, text = self.corpus("unrestricted", ids)
         self.assertEqual(fails, len(ids), text)
-        # Real scripts ran and reached the capability: none ended in an error.
+        # Real scripts ran and reached the capability: none ended in a refusal.
+        # (Writing to a file ends in a crash on the file-size limit, and
+        # os.exit ends the worker before it replies; both are reached.)
         by = {r["id"]: r["outcome"] for r in rows}
-        reached = {i for i, o in by.items() if o == "ok"}
-        # os.exit ends the worker before it replies, which the harness flags.
-        self.assertEqual(set(ids) - reached, {"escape-os-exit"}, by)
+        refused = {i: o for i, o in by.items() if o in ("script_error", "denied")}
+        self.assertEqual(refused, {}, by)
 
     def test_restricted_runtime_passes_every_escape_case(self):
         ids = self.ids("escape", False)

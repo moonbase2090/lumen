@@ -15,13 +15,13 @@ local SCRIPT_CAP, INPUT_CAP, OUT_CAP = 1 << 20, 1 << 20, 1 << 20
 local function reply(status, out)
   out = out or ""
   if status ~= 0 and #out > 4096 then out = out:sub(1, 4096) end
-  io.stdout:write("LSCR", string.pack("<B3xI8", status, #out), out)
+  io.stdout:write("LSCR", string.pack("<BxxxI8", status, #out), out)
   io.stdout:flush()
 end
 
 local head = io.stdin:read(24)
 if not head or #head ~= 24 then return reply(1, "short request") end
-local magic, version, script_len, input_len = string.unpack("<c4B3xI8I8", head)
+local magic, version, script_len, input_len = string.unpack("<c4BxxxI8I8", head)
 if magic ~= "LSCQ" or version ~= 1 then return reply(1, "bad header") end
 if script_len > SCRIPT_CAP or input_len > INPUT_CAP then return reply(1, "over cap") end
 local script = io.stdin:read(script_len) or ""
