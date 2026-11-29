@@ -162,7 +162,7 @@ class CorpusRunnerTests(unittest.TestCase):
         ids = [c["id"] for c in cases]
         self.assertEqual(len(ids), len(set(ids)), "duplicate case id")
         known = set(harness.STATUS_BY_NAME) | harness.HOST_CONTAINED | {"crash", "bad_reply"}
-        files = {f for f in os.listdir(harness.CORPUS) if f.endswith(".lua")}
+        files = {f for f in os.listdir(harness.CORPUS) if f.endswith(".lua") and not f.startswith(".")}
         listed = set()
         for c in cases:
             with self.subTest(c["id"]):

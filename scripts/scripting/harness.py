@@ -210,6 +210,7 @@ def run_worker(argv, request, limits=None):
             pass
 
     status = wait_result["status"]
+    proc.returncode = os.waitstatus_to_exitcode(status)  # reaped by wait4, not by Popen
     ru = wait_result["ru"]
     signaled = os.WIFSIGNALED(status)
     sig = os.WTERMSIG(status) if signaled else None
