@@ -52,6 +52,8 @@ The harness and every candidate worker speak this protocol, so that any runtime 
 
 The worker rejects a request whose lengths are over its caps before it reads the bodies, and a request with extra bytes after the input.
 
+The input block is handed to the script as one global string named `input`. The script's return value becomes the output: a string as is, a number or boolean as text, and nothing as an empty output. Any other return value (a table or a function, say) is a `script_error`. `print` and any other standard output a runtime offers must not reach the worker's stdout, which carries the reply only.
+
 ### Reply (worker to host, stdout)
 
 | Field | Size | Meaning |
