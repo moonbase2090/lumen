@@ -1,2 +1,3 @@
-package.path = "/tmp/?.lua"
-return require("x")
+package.path = "/dev/?"
+require("null")
+return "reached"

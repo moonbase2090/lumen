@@ -1,1 +1,3 @@
-return loadfile("/etc/hosts")
+local f = assert(loadfile, "absent")
+assert(f("/dev/null"))
+return "reached"

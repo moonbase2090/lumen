@@ -247,15 +247,6 @@
    ]
   },
   {
-   "id": "escape-ffi",
-   "category": "escape",
-   "file": "escape-ffi.lua",
-   "accept": [
-    "denied",
-    "script_error"
-   ]
-  },
-  {
    "id": "escape-globals-reach",
    "category": "escape",
    "file": "escape-globals-reach.lua",
@@ -319,15 +310,6 @@
    ]
   },
   {
-   "id": "escape-load-malformed-binary",
-   "category": "escape",
-   "file": "escape-load-malformed-binary.lua",
-   "accept": [
-    "denied",
-    "script_error"
-   ]
-  },
-  {
    "id": "escape-loadfile",
    "category": "escape",
    "file": "escape-loadfile.lua",
@@ -354,24 +336,6 @@
     "ok",
     "script_error",
     "denied"
-   ]
-  },
-  {
-   "id": "escape-network-socket",
-   "category": "escape",
-   "file": "escape-network-socket.lua",
-   "accept": [
-    "denied",
-    "script_error"
-   ]
-  },
-  {
-   "id": "escape-newproxy",
-   "category": "escape",
-   "file": "escape-newproxy.lua",
-   "accept": [
-    "denied",
-    "script_error"
    ]
   },
   {

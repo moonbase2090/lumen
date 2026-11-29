@@ -28,3 +28,9 @@ The corpus runner exits non-zero if any case fails. The report holds, per case, 
 ## What the oracle is
 
 `testworkers.py oracle` answers each corpus case with its first accepted runtime outcome. It shows that the corpus loads, that the generated cases frame correctly and that the runner passes a conforming worker. It says nothing about any Lua runtime.
+
+## What an escape case must show
+
+An escape case must end in `ok` with the text `reached` when the capability is reachable, and in an error when it is absent, so that a refused capability cannot be confused with an unrelated failure. The cases accept only `denied` or `script_error`. A stand-in that behaves like an unrestricted runtime is tested to fail every one of them.
+
+Network access has no case of its own: no stock Lua runtime ships a network library, so a script could only reach the network by spawning a process, loading a native module, or through a binding the host adds. The first two have their own cases, and host bindings are judged when they exist. Dialect-specific globals (a foreign-function interface, say) are left out for the same reason: they would fail in every stock runtime and show nothing.

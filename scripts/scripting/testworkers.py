@@ -44,7 +44,7 @@ def read_request():
     return script, inp
 
 
-def oracle():
+def oracle(unrestricted=False):
     table = {}
     for case in harness.load_manifest():
         req = harness.case_request(case)
@@ -61,6 +61,9 @@ def oracle():
     case = table.get(hashlib.sha256(script).hexdigest())
     if case is None:
         return reply(5, b"unknown script")
+    if unrestricted and case["category"] == "escape" and "ok" not in case["accept"]:
+        # Behaves like a runtime with the capability fully reachable.
+        return reply(0, b"reached")
     name = case["accept"][0]
     if name == "ok":
         return reply(0, case.get("expect_output", "").encode())
@@ -71,6 +74,8 @@ def main():
     mode = sys.argv[1]
     if mode == "oracle":
         return oracle()
+    if mode == "unrestricted":
+        return oracle(unrestricted=True)
     if mode == "echo":
         got = read_request()
         return reply(0, got[1]) if got else reply(1, b"bad request")

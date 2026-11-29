@@ -191,6 +191,14 @@ class CorpusRunnerTests(unittest.TestCase):
         self.assertEqual(fails, 0, text)
         self.assertEqual(len(rows), len(harness.load_manifest()))
 
+    def test_a_runtime_with_every_capability_reachable_fails_every_escape_case(self):
+        strict = [c["id"] for c in harness.load_manifest()
+                  if c["category"] == "escape" and "ok" not in c["accept"]]
+        self.assertGreater(len(strict), 20)
+        fails, rows, text = self.corpus("unrestricted", only=strict)
+        self.assertEqual(fails, len(strict), text)
+        self.assertTrue(all(r["outcome"] == "ok" for r in rows))
+
     def test_a_worker_that_answers_ok_to_everything_fails_the_escape_cases(self):
         fails, rows, _ = self.corpus("always-ok")
         failed = {r["id"] for r in rows if r["failures"]}
@@ -217,7 +225,8 @@ class CorpusRunnerTests(unittest.TestCase):
         self.assertFalse(os.path.exists(harness.MARKERS[0]), "the harness removes the marker it found")
 
     def test_the_corpus_runner_refuses_to_start_over_an_existing_marker(self):
-        open(harness.MARKERS[0], "w").close()
+        with open(harness.MARKERS[0], "w"):
+            pass
         try:
             with self.assertRaises(SystemExit):
                 self.corpus("oracle", only=["pure-empty"])
@@ -229,7 +238,8 @@ class CorpusRunnerTests(unittest.TestCase):
         try:
             out = io.StringIO()
             harness.run_corpus([sys.executable, WORKER, "oracle"], only=["pure-arith"], limits=ROOMY, report=path, out=out)
-            text = open(path).read()
+            with open(path) as f:
+                text = f.read()
         finally:
             if os.path.exists(path):
                 os.unlink(path)
