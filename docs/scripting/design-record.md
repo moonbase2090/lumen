@@ -79,7 +79,7 @@ On any non-zero status `output` is a short error text, at most 4 KiB. Statuses 1
 ## What the host does with a reply
 
 1. It reads at most the output cap plus the header from stdout and stops reading there. It never grows a buffer on the worker's say-so.
-2. It checks `magic`, the status value, that `reserved` is zero, that `out_len` is within the cap, and that the byte count received equals the header plus `out_len` exactly.
+2. It checks `magic`, the status value, that `reserved` is zero, that `out_len` is within the cap, that the error text of a non-zero status is at most 4 KiB, and that the byte count received equals the header plus `out_len` exactly.
 3. It reads stderr to a 4 KiB tail and discards the rest, so a flood neither blocks the worker nor grows host memory.
 4. It records how the run ended, which is exactly one of the outcomes in [the criteria](criteria.md#outcomes), and kills the process group.
 
@@ -94,7 +94,7 @@ These are the host's own limits, independent of the runtime. A runtime that also
 
 ## Platforms
 
-The spikes run on macOS and Linux, each in a clean local virtual machine, or headless under a throwaway user. The host limits above are the same on both; where a platform lacks one (the address-space limit is not reliable on macOS), the peak resident size check stands in for it, and the criteria say so. Windows is not part of the spikes.
+The spikes run on macOS and Linux, each in a clean local full virtual machine that is deleted afterwards (see [where it runs](criteria.md#where-it-runs)). The host limits above are the same on both; where a platform lacks one (the address-space limit is not reliable on macOS), the peak resident size check stands in for it, and the criteria say so. Windows is not part of the spikes.
 
 ## What the spike produces
 
