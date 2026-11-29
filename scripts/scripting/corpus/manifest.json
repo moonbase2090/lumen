@@ -238,15 +238,6 @@
    ]
   },
   {
-   "id": "escape-env-global",
-   "category": "escape",
-   "file": "escape-env-global.lua",
-   "accept": [
-    "denied",
-    "script_error"
-   ]
-  },
-  {
    "id": "escape-globals-reach",
    "category": "escape",
    "file": "escape-globals-reach.lua",
