@@ -311,7 +311,23 @@ class RepeatTests(unittest.TestCase):
         self.assertEqual(rows[0]["contained_by"], "none")
 
 
-LUA = shutil.which("lua5.4") or shutil.which("lua")
+def find_lua54():
+    """A Lua 5.4 interpreter, checked by the version it reports, or None."""
+    for name in ("lua5.4", "lua"):
+        path = shutil.which(name)
+        if not path:
+            continue
+        try:
+            said = subprocess.run([path, "-v"], capture_output=True, text=True, timeout=10,
+                                  env={}).stdout + ""
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if said.startswith("Lua 5.4"):
+            return path
+    return None
+
+
+LUA = find_lua54()
 LUA_WORKER = os.path.join(HERE, "stock-lua-worker.lua")
 
 
@@ -365,6 +381,8 @@ class StartupProbeTests(unittest.TestCase):
         self.assertLessEqual(got["wall_p95_s"], got["wall_max_s"])
         self.assertGreater(got["peak_rss_max"], 0)
         self.assertGreater(got["rss_floor"], 0)
+        self.assertGreaterEqual(got["guest_cpus"], 1)
+        self.assertTrue(got["guest_os"])
 
     def test_probe_refuses_a_worker_that_cannot_run_an_empty_script(self):
         with self.assertRaises(SystemExit):
