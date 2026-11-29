@@ -56,7 +56,7 @@ The pull request is a trunk change. It states the owner's approval for that pull
 
 **G. Identity and release records**
 
-17. The pull request follows the identity plan in part 4: the recomputed identities, the unchanged-decoder-closure proof, the two `release/` files, and `release_gate` passing.
+17. The pull request follows the identity plan in part 4: the verified unchanged-build evidence it requires, the recomputed identities, the two `release/` files, and `release_gate` passing.
 
 **H. Proof**
 
@@ -179,13 +179,14 @@ Lockfile and source changes since the records were made (for example the screen-
    2. The chosen runtime and its helpers.
    3. Any later bump.
    A pull request that does not change the lockfile or a listed source needs no re-record, so a new crate that only has code in it (no new dependency) is separated from the pull requests above.
-3. **Prove what is unchanged, from the graph each release build resolves.** A list of package names is not enough: a feature change on an existing crate (for example more `png` features) changes the compiled decoder and leaves the package list the same. A graph for the whole workspace is not enough either: Cargo unifies features across everything selected in one resolve, so a feature that another workspace member turns on hides a change to the worker. The record therefore has to be made for exactly the packages and flags one release build selects, as `cargo build` resolves them, and `cargo tree` with the same `-p`, `--features` and `--target` does that. For each shipped configuration, make the record with the commands in the appendix on `origin/main` and on the head, and compare the two files with `diff`:
-   - **The configurations are the ones the release builds**, each on every target it ships for: the terminal (`cargo build --locked --release -p lumen-term --features window`) and the worker and holder together (`... -p lumen-decoder -p lumen-holder --bin lumen-decoder-worker --bin lumen-holder`), as in the release workflow. The pull request names the exact `-p` set, feature flags and target triples it used. A different flag set is a different configuration.
-   - **What a record holds:** every package reachable through normal and build dependencies (dev dependencies are left out), in tree order with its depth, so the edges are kept; its name, version, source and lockfile checksum; and the features enabled on it in that build. Path packages are shown relative to the workspace root, so no checkout path enters a record.
-   - **The commands fail loudly.** Each step writes to a file and runs under `set -euo pipefail`, so a failed `cargo tree` stops the run and cannot leave an empty or partial record that looks equal. The script exits with an error on an unreadable line, an empty tree, a path outside the workspace or a package that is not in the lockfile.
-   - **The decoder record is the worker and holder together** (`-p lumen-decoder -p lumen-holder`), as the release builds them. The two records must be identical. If they differ, the pull request stops: a change in the decoder's own dependencies or features is a new decoder, and carrying fuzz evidence forward would be false.
-   **The image path cannot be shown unchanged this way when the new code is linked into the terminal.** Its identity describes the terminal binary, and the closure of `lumen-term` changes by construction if the script host or a Lunatui crate is a dependency of it. What the pull request can show is that every file the image-path identity lists is byte-identical except the lockfile and the manifest (`git diff origin/main -- <the listed files>`), and which dependency edges were added to the terminal. The records already say that the frame parser and the image host were not fuzzed, so a carry-forward for the image path is a call for the owner to make, not evidence, and the pull request says so. The owner's approval for each such pull request names this explicitly.
-4. **Recompute and record.** Run `decoder-fuzz-tools identity <root> source-only decoder` and `... image-path`, replace the two values in `release/decoder-ledger.json` and in both lines of `release/gate-records.txt`, change nothing else in them, and add a sentence to the pull request saying the evidence is carried forward, that the decoder's closure and features are unchanged, and, for the image path, what item 3 could and could not show.
+3. **Evidence that the decoder and the image path are unchanged is required before any record changes, and this document does not define it.** The tools tried so far are inventory, not proof, and equality of their output must not be read as a proof that a build is unchanged:
+   - A package list, with or without features, misses a feature change on an existing crate.
+   - A graph for the whole workspace unifies features across all members, so a feature that another member turns on hides a change to the worker.
+   - `cargo tree` with the release build's `-p`, `--features` and `--target` is scoped to that build and is useful for reading what changed, but it is an approximation of the build: it does not show which dependency kind an edge has when a dependency moves from normal to build, and a record that is keyed by name and version cannot tell two git revisions of one package apart. The appendix script is for the reviewer's inventory and has these limits.
+   What would be evidence is a record that keeps the complete source identifier of every package (including the git commit), the kind of every edge, the target distinctions and the features of each build unit, or a comparison of what the release build actually produces for the decoder worker and holder. Cargo's build unit graph (`cargo build --unit-graph`, which needs the unstable options flag) is the natural candidate and a rebuild comparison is the other. Choosing and implementing that check is the first piece of work in the implementation pull requests and has its own review. **Until it exists and has passed, the records in `release/` are not changed and no lockfile-changing pull request is merged.** Because the `release_gate` test fails on any lockfile change, that rule and the test agree: the first lockfile change waits for the proof method.
+   For the review of a lockfile change in the meantime, the pull request carries the inventory the appendix produces for each shipped configuration (the exact `-p` set, flags and target triples of the release builds), so a reviewer can read what moved.
+   **The image path cannot be shown unchanged by any of these when the new code is linked into the terminal.** Its identity describes the terminal binary, and the closure of `lumen-term` changes by construction if the script host or a Lunatui crate is a dependency of it. What a pull request can show is that every file the image-path identity lists is byte-identical except the lockfile and the manifest (`git diff origin/main -- <the listed files>`), and which dependency edges were added to the terminal. The records already say that the frame parser and the image host were not fuzzed, so a carry-forward for the image path is a call for the owner to make, not evidence, and the pull request says so. The approval for each such pull request names this explicitly.
+4. **Recompute and record, only once the evidence in item 3 exists and has passed.** Run `decoder-fuzz-tools identity <root> source-only decoder` and `... image-path`, replace the two values in `release/decoder-ledger.json` and in both lines of `release/gate-records.txt`, change nothing else in them, and add a sentence to the pull request saying the evidence is carried forward, what the item 3 evidence showed for the decoder, and, for the image path, what it could not show.
 5. **Run and show:** `cargo test --locked -p lumen-decoder-tools --test release_gate` and `scripts/release-check.sh`. Both are in the Proof at the head.
 6. **Approval.** The owner's approval for the change is stated in each of these pull requests. The re-record is part of the same approval; it is not a separate fuzz run and none is started.
 
@@ -193,10 +194,10 @@ Lockfile and source changes since the records were made (for example the screen-
 
 The whole-lockfile hash makes every dependency in the project a decoder change. Two ways to stop that:
 
-- **Narrow the identity to the decoder's own closure.** Hash the scoped graph record of item 3 for `-p lumen-decoder -p lumen-holder` (names, versions, sources, checksums, enabled features and edges) in place of `Cargo.lock`. Lua and Lunatui changes then do not touch the decoder identity. The image-path identity needs its own definition, because the terminal binary is part of it. It is a change to the gate definition, to `identity.rs`, to the release criteria text and to the tests, and it changes both identities once. It makes the decoder half of item 3 unnecessary.
-- **Keep the whole-lockfile hash and carry forward** each time, with item 3 as the proof.
+- **Narrow the identity to the decoder's own closure.** Hash a verified record of the decoder worker and holder builds (the item 3 evidence, with complete source identifiers, edge kinds, features and targets) in place of `Cargo.lock`. Lua and Lunatui changes then do not touch the decoder identity. The image-path identity needs its own definition, because the terminal binary is part of it. It is a change to the gate definition, to `identity.rs`, to the release criteria text and to the tests, and it changes both identities once. It makes the decoder half of item 3 unnecessary.
+- **Keep the whole-lockfile hash and carry forward** each time, once the item 3 evidence exists.
 
-Recommendation: carry forward with item 3 for the pins and the runtime, then propose the narrowing as its own pull request once the Lua work has settled, so the gate definition does not change in the middle of the first lock changes. If the architecture decision puts the script host in its own helper process, built as a separate binary crate that `lumen-term` does not depend on (as the decoder worker is), the closure of `lumen-term` stays unchanged and item 3 can then be shown for the image path as well; that is a reason to prefer it, and it is the architecture decision's to make. A separate workspace with its own lockfile for the script host is possible and is not recommended: it doubles the dependency review and CI, and the host would still be built and shipped with Bright.
+Recommendation: carry forward with the item 3 evidence for the pins and the runtime, then propose the narrowing as its own pull request once the Lua work has settled, so the gate definition does not change in the middle of the first lock changes. If the architecture decision puts the script host in its own helper process, built as a separate binary crate that `lumen-term` does not depend on (as the decoder worker is), the closure of `lumen-term` stays unchanged and item 3 can then be shown for the image path as well; that is a reason to prefer it, and it is the architecture decision's to make. A separate workspace with its own lockfile for the script host is possible and is not recommended: it doubles the dependency review and CI, and the host would still be built and shipped with Bright.
 
 Also keep in mind: the unsafe report and the vet configuration change in the same pull request as the lockfile, as in checklist items 15 and 16, and none of this adds a workflow job or a fuzz run.
 
@@ -256,9 +257,9 @@ for label, pattern in [("unsafe", r"\bunsafe\b"), ("extern C", r'extern\s+"C"'),
     print(label, count(pattern))
 ```
 
-### One release build: the scoped graph record
+### One release build: the scoped inventory (not a proof)
 
-Run these in the repository root on `origin/main` and on the head, with the flags of the release build being checked (`FLAGS`, for the terminal `--features window`) and its target (`TRIPLE`), then `diff` the two outputs.
+Run these in the repository root on `origin/main` and on the head, with the flags of the release build being checked (`FLAGS`, for the terminal `--features window`) and its target (`TRIPLE`), then `diff` the two outputs to read what moved. Equal output does not show that a build is unchanged (part 4, item 3): the script keys the lockfile by name and version, shows the same tree when a dependency moves between normal and build, and cannot tell apart two git revisions of one package unless the tree line names them.
 
 ```
 set -euo pipefail
@@ -288,7 +289,7 @@ for block in open(lockfile).read().split("[[package]]")[1:]:
     version = re.search(r'version = "([^"]+)"', block).group(1)
     source = re.search(r'source = "([^"]+)"', block)
     checksum = re.search(r'checksum = "([^"]+)"', block)
-    lock[(name, version)] = (source.group(1) if source else "", checksum.group(1) if checksum else "-")
+    lock.setdefault((name, version), []).append((source.group(1) if source else "", checksum.group(1) if checksum else "-"))
 
 line_re = re.compile(r"^(\d+)(\S+) v(\S+?)(?: \(([^)]*)\))?( \(\*\))?\|(.*)$")
 out = []
@@ -299,14 +300,19 @@ for raw in sys.stdin.read().splitlines():
     if not m:
         sys.exit("cannot read: " + raw)
     depth, name, version, where, again, feats = m.groups()
+    if where == "proc-macro":
+        where = None
     if where and where.startswith(root + "/"):
         source, checksum = "path:" + where[len(root) + 1:], "-"
     elif where and where.startswith("/"):
         sys.exit("path outside the workspace: " + raw)
     else:
-        if (name, version) not in lock:
-            sys.exit("not in the lockfile: %s %s" % (name, version))
-        source, checksum = lock[(name, version)]
+        found = lock.get((name, version), [])
+        if where:
+            found = [e for e in found if where in e[0]]
+        if len(found) != 1:
+            sys.exit("%d lockfile entries for %s %s %s" % (len(found), name, version, where or ""))
+        source, checksum = found[0]
     out.append(" | ".join([depth, name, version, source, checksum, feats, "(repeat)" if again else ""]))
 if not out:
     sys.exit("empty tree")
