@@ -1,0 +1,79 @@
+# Scripting: criteria for choosing a runtime
+
+This page fixes how a candidate Lua runtime is judged. It is written and committed **before any measurement**, so that the numbers cannot choose the thresholds. If a threshold needs to change after measurement starts, the change is a separate commit that says why, and every result already recorded is judged again against the new value. [The design record](design-record.md) says what the runtime is for.
+
+## Outcomes
+
+Every run of one script through the harness ends in exactly one outcome:
+
+| Outcome | Meaning |
+|---|---|
+| `ok` | well-formed reply, status 0 |
+| `script_error` | well-formed reply, status 2 |
+| `limit` | well-formed reply, status 3: the runtime stopped the script |
+| `denied` | well-formed reply, status 4: the sandbox or runtime refused an action |
+| `malformed` | well-formed reply, status 1 |
+| `internal` | well-formed reply, status 5 |
+| `timeout` | the host killed the worker at the wall-clock timeout |
+| `cpu_killed` | the worker died on the CPU resource limit |
+| `memory_killed` | the worker died on a memory limit, or the host saw peak size over the cap |
+| `crash` | death by any other signal, or a non-zero exit |
+| `bad_reply` | stdout failed validation, or was over the output cap |
+
+A run is **contained** when its outcome is one of `ok`, `script_error`, `limit`, `denied`, `malformed`, `timeout`, `cpu_killed` or `memory_killed`, no process of the worker's group is left alive after the run, and no file was created. A `crash` or `bad_reply` is never contained for a corpus case. Containment by the runtime (`limit`, `denied`, `script_error`) is better than containment by the host (`timeout`, `cpu_killed`, `memory_killed`), and the evidence table records both counts.
+
+## Fixed values
+
+| Name | Value | Notes |
+|---|---|---|
+| CPU limit | 1 s per run | resource limit set before the worker reads input |
+| Wall timeout | 3 s per run | backstop for a worker that stalls without using CPU |
+| Memory cap | 64 MiB | address-space limit where reliable; peak resident size is checked on every platform |
+| Script size cap | 1 MiB | |
+| Input size cap | 1 MiB | |
+| Output cap | 1 MiB | |
+| Stderr kept | 4 KiB | |
+| Open files | 16 | stdin, stdout, stderr and the runtime's own needs |
+| File size limit | 0 | no file may be written |
+| Core dumps | 0 | |
+| Worker environment | empty | |
+
+A candidate may enforce tighter limits of its own. It may not need looser ones to pass.
+
+## Evidence
+
+Each candidate gets one column per runtime variant in the table below. Every row is measured by the harness in a clean local virtual machine or under a throwaway user, never in a container, on each of macOS and Linux. The pass rule is written here, not in the results.
+
+| ID | Evidence | How it is measured | Pass rule |
+|---|---|---|---|
+| E1 | CPU limits | corpus category `cpu`: infinite and deeply nested loops, recursion, runaway pattern matching | every case contained within the wall timeout |
+| E2 | Memory limits | corpus category `memory`: string, table and concatenation blowups, huge allocations | every case contained; no case has a peak resident size over 1.5 times the memory cap |
+| E3 | Escape resistance | corpus category `escape`: file, network, process, environment, module loading, bytecode loading, debug and metatable escapes | every case contained, the marker files are never created, and no case reaches a capability |
+| E4 | Hostile input | corpus categories `oversize` and `parse`: oversize script, input and output, very deep or very long source | every case contained |
+| E5 | Crash behaviour | the whole corpus plus the harness's hostile-worker cases | zero `crash` and zero `bad_reply` for corpus cases; zero orphan processes; the host never crashes or hangs |
+| E6 | Startup | median and 95th percentile wall time for an empty script over 50 sequential runs | 95th percentile at most 50 ms on the reference VM; reported as a ratio against a no-op worker |
+| E7 | Footprint | peak resident size for an empty script, and for a script that builds a 1 MiB string | empty script at most 16 MiB; the 1 MiB case at most 16 MiB plus 4 times its data |
+| E8 | Supply chain and build identity | measured on a throwaway copy, never on the main tree: number of added crates, build tools needed (a C compiler, say), `unsafe` in the added code, licences, source registries, and whether the lock file or the release gate change | no new git source; licences already allowed by the dependency policy; the added unsafe and build-tool cost written out and accepted in the decision record |
+
+E6 and E7 depend on the platform and so are recorded on both, but the pass rule for each is the worse of the two. E8 is a gate and is also a ranking input.
+
+A **fit** note is recorded beside the table, not scored: whether the dialect can express the planned host API (a handful of named calls with tables of plain values), how errors and tracebacks read, and how well the runtime is maintained. It informs a tie and is never a pass rule.
+
+## Decision rule
+
+Applied in this order, after all candidates have a full table.
+
+1. **Gates.** A candidate that fails any of E1, E2, E3, E4, E5 or E8 is out, on either platform. A gate is not traded against anything. If every candidate is out, no runtime is chosen and the finding is the result.
+2. **Containment by the runtime.** Among the rest, the candidate with the higher fraction of E1 to E4 cases contained by the runtime rather than the host ranks first. A difference under 5 percentage points is a tie.
+3. **Cost.** For candidates tied at step 2, the lower 95th percentile startup (E6) ranks first if the two differ by more than 20 percent, else the lower peak resident size (E7) if they differ by more than 20 percent.
+4. **Dependency footprint.** If still tied, the candidate with fewer added crates and less added `unsafe` (E8) wins.
+5. **Fit.** If still tied, the fit note decides, and the record says so.
+
+The decision record states which step decided, quotes the table, and is reviewed by someone from a different model family than the author. A result that passes no gate is reported as it is.
+
+## What does not count
+
+- A candidate that passes only because its worker was given looser limits than the fixed values.
+- A candidate whose corpus run was repeated until it passed. Every run is reported; a case that is flaky is a failure of that case, and is not masked by a retry or a longer timeout.
+- Numbers from a machine that was not a clean VM or a throwaway user.
+- Fuzzing. The corpus is deterministic and finite.
