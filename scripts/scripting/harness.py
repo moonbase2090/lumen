@@ -122,10 +122,10 @@ def run_worker(argv, request, limits=None, detect_strays=False):
     processes of the same user would show up too.
     """
     limits = {**LIMITS, **(limits or {})}
-    scratch = tempfile.mkdtemp(prefix="scripting-spike-")
     if detect_strays:
         _become_subreaper()
     orphans_before = _own_orphans() if detect_strays else set()
+    scratch = tempfile.mkdtemp(prefix="scripting-spike-")
     started = time.monotonic()
     proc = subprocess.Popen(
         argv,
@@ -265,6 +265,7 @@ def run_worker(argv, request, limits=None, detect_strays=False):
 
 
 _SUBREAPER = False
+PS_COMMAND = ["ps", "-A", "-o", "pid=,ppid=,uid=,pgid="]
 
 
 def _become_subreaper():
@@ -289,9 +290,11 @@ def _own_orphans(ignore_pgid=None):
     though on a busy machine without subreaping an unrelated new process of the
     same user that is handed to init would count. Use it in a clean VM.
     """
-    ps = subprocess.Popen(["ps", "-A", "-o", "pid=,ppid=,uid=,pgid="], stdout=subprocess.PIPE, text=True,
-                          env={"PATH": "/bin:/usr/bin"})
+    ps = subprocess.Popen(PS_COMMAND, stdout=subprocess.PIPE, text=True, env={"PATH": "/bin:/usr/bin"})
     table = ps.communicate()[0]
+    if ps.returncode != 0:
+        # An empty table would read as "no strays", which is the wrong answer to give silently.
+        raise RuntimeError(f"stray detection needs the process table, and ps exited with {ps.returncode}")
     rows = {}
     for line in table.splitlines():
         try:
