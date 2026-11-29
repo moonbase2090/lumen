@@ -2,7 +2,7 @@
 
 A written review that comes before any `Cargo.lock` or `deny.toml` change for scripting in Bright. It has four parts: a checklist every pull request that changes either file must satisfy, a review of the candidate Lua runtimes against it, how the exact-revision pins for Lunatui and Graphite fit `deny.toml`, and the plan for the decoder build identities when the lockfile changes.
 
-**Status of this document.** Reading only. Nothing here was built, run or resolved: no `cargo build`, no `cargo tree`, no lockfile edit. The one exception is that the two appendix scripts were each run once against the current lockfile to check that they work (the terminal graph on `aarch64-apple-darwin` has 134 packages); that output is not part of this document. Everything about a candidate comes from the crates.io registry (metadata, dependency lists, published `.crate` files, whose SHA-256 was compared with the registry checksum), from the source in those files, from the public Lunatui and Graphite repositories, and from this repository. Registry facts are as of 2026-11-29. The "new packages" lists are by crate name against the current `Cargo.lock`; the first pull request that adds a dependency must replace them with the resolved graph (`cargo tree --locked`). Counts of `unsafe` are counts of the word in non-test source files: they say how much unsafe code there is, not whether it is sound.
+**Status of this document.** Reading only. Nothing here was built, run or resolved: no `cargo build`, no `cargo tree`, no lockfile edit. The one exception is that the two appendix scripts were each run once against the current lockfile to check that they work (the terminal record on `aarch64-apple-darwin` has 242 lines); that output is not part of this document. Everything about a candidate comes from the crates.io registry (metadata, dependency lists, published `.crate` files, whose SHA-256 was compared with the registry checksum), from the source in those files, from the public Lunatui and Graphite repositories, and from this repository. Registry facts are as of 2026-11-29. The "new packages" lists are by crate name against the current `Cargo.lock`; the first pull request that adds a dependency must replace them with the resolved graph (`cargo tree --locked`). Counts of `unsafe` are counts of the word in non-test source files: they say how much unsafe code there is, not whether it is sound.
 
 ## What the repository does today
 
@@ -179,11 +179,11 @@ Lockfile and source changes since the records were made (for example the screen-
    2. The chosen runtime and its helpers.
    3. Any later bump.
    A pull request that does not change the lockfile or a listed source needs no re-record, so a new crate that only has code in it (no new dependency) is separated from the pull requests above.
-3. **Prove what is unchanged, from the resolved graph.** A list of package names is not enough: a feature change on an existing crate (for example more `png` features) changes the compiled decoder and leaves the package list the same, and a host-default `cargo tree` does not describe a shipped build. For each shipped configuration, record the resolved graph with the script in the appendix, on `origin/main` and on the head, and compare the two files with `diff`:
-   - **The configurations are the ones the release builds**, each on every target it ships for: the terminal with `--features window` and the decoder worker and holder (`cargo build --locked --release -p lumen-term --features window`; `... -p lumen-decoder -p lumen-holder --bin lumen-decoder-worker --bin lumen-holder` in the release workflow). The pull request names the exact target triples and feature flags it used; a different flag set is a different configuration. Use `--filter-platform TRIPLE` and the same `--features` and `--no-default-features` flags as the build.
-   - **What a record holds:** every package reachable through normal and build dependencies (dev dependencies are left out), with its name, version, source, the lockfile checksum, the enabled features and the edges to its dependencies, with path packages shown relative to the workspace root so that no checkout path enters it.
-   - **The commands fail loudly.** Run them with `set -euo pipefail`; the script exits with an error if a root package is missing or a package is not in the lockfile, so a failed or empty step cannot produce a record that looks equal.
-   - The two decoder roots to record are `lumen-decoder` and `lumen-holder` (the worker binary belongs to `lumen-decoder`). They must be identical. If they differ, the pull request stops: a change in the decoder's own dependencies or features is a new decoder, and carrying fuzz evidence forward would be false.
+3. **Prove what is unchanged, from the graph each release build resolves.** A list of package names is not enough: a feature change on an existing crate (for example more `png` features) changes the compiled decoder and leaves the package list the same. A graph for the whole workspace is not enough either: Cargo unifies features across everything selected in one resolve, so a feature that another workspace member turns on hides a change to the worker. The record therefore has to be made for exactly the packages and flags one release build selects, as `cargo build` resolves them, and `cargo tree` with the same `-p`, `--features` and `--target` does that. For each shipped configuration, make the record with the commands in the appendix on `origin/main` and on the head, and compare the two files with `diff`:
+   - **The configurations are the ones the release builds**, each on every target it ships for: the terminal (`cargo build --locked --release -p lumen-term --features window`) and the worker and holder together (`... -p lumen-decoder -p lumen-holder --bin lumen-decoder-worker --bin lumen-holder`), as in the release workflow. The pull request names the exact `-p` set, feature flags and target triples it used. A different flag set is a different configuration.
+   - **What a record holds:** every package reachable through normal and build dependencies (dev dependencies are left out), in tree order with its depth, so the edges are kept; its name, version, source and lockfile checksum; and the features enabled on it in that build. Path packages are shown relative to the workspace root, so no checkout path enters a record.
+   - **The commands fail loudly.** Each step writes to a file and runs under `set -euo pipefail`, so a failed `cargo tree` stops the run and cannot leave an empty or partial record that looks equal. The script exits with an error on an unreadable line, an empty tree, a path outside the workspace or a package that is not in the lockfile.
+   - **The decoder record is the worker and holder together** (`-p lumen-decoder -p lumen-holder`), as the release builds them. The two records must be identical. If they differ, the pull request stops: a change in the decoder's own dependencies or features is a new decoder, and carrying fuzz evidence forward would be false.
    **The image path cannot be shown unchanged this way when the new code is linked into the terminal.** Its identity describes the terminal binary, and the closure of `lumen-term` changes by construction if the script host or a Lunatui crate is a dependency of it. What the pull request can show is that every file the image-path identity lists is byte-identical except the lockfile and the manifest (`git diff origin/main -- <the listed files>`), and which dependency edges were added to the terminal. The records already say that the frame parser and the image host were not fuzzed, so a carry-forward for the image path is a call for the owner to make, not evidence, and the pull request says so. The owner's approval for each such pull request names this explicitly.
 4. **Recompute and record.** Run `decoder-fuzz-tools identity <root> source-only decoder` and `... image-path`, replace the two values in `release/decoder-ledger.json` and in both lines of `release/gate-records.txt`, change nothing else in them, and add a sentence to the pull request saying the evidence is carried forward, that the decoder's closure and features are unchanged, and, for the image path, what item 3 could and could not show.
 5. **Run and show:** `cargo test --locked -p lumen-decoder-tools --test release_gate` and `scripts/release-check.sh`. Both are in the Proof at the head.
@@ -193,7 +193,7 @@ Lockfile and source changes since the records were made (for example the screen-
 
 The whole-lockfile hash makes every dependency in the project a decoder change. Two ways to stop that:
 
-- **Narrow the identity to the decoder's own closure.** Hash the sorted package list of `cargo tree -p lumen-decoder` (names, versions, checksums and enabled features) in place of `Cargo.lock`. Lua and Lunatui changes then do not touch the decoder identity. The image-path identity needs its own definition, because the terminal binary is part of it. It is a change to the gate definition, to `identity.rs`, to the release criteria text and to the tests, and it changes both identities once. It makes the decoder half of item 3 unnecessary.
+- **Narrow the identity to the decoder's own closure.** Hash the scoped graph record of item 3 for `-p lumen-decoder -p lumen-holder` (names, versions, sources, checksums, enabled features and edges) in place of `Cargo.lock`. Lua and Lunatui changes then do not touch the decoder identity. The image-path identity needs its own definition, because the terminal binary is part of it. It is a change to the gate definition, to `identity.rs`, to the release criteria text and to the tests, and it changes both identities once. It makes the decoder half of item 3 unnecessary.
 - **Keep the whole-lockfile hash and carry forward** each time, with item 3 as the proof.
 
 Recommendation: carry forward with item 3 for the pins and the runtime, then propose the narrowing as its own pull request once the Lua work has settled, so the gate definition does not change in the middle of the first lock changes. If the architecture decision puts the script host in its own helper process, built as a separate binary crate that `lumen-term` does not depend on (as the decoder worker is), the closure of `lumen-term` stays unchanged and item 3 can then be shown for the image path as well; that is a reason to prefer it, and it is the architecture decision's to make. A separate workspace with its own lockfile for the script host is possible and is not recommended: it doubles the dependency review and CI, and the host would still be built and shipped with Bright.
@@ -256,76 +256,61 @@ for label, pattern in [("unsafe", r"\bunsafe\b"), ("extern C", r'extern\s+"C"'),
     print(label, count(pattern))
 ```
 
-### One configuration: the normalised resolved graph
+### One release build: the scoped graph record
+
+Run these in the repository root on `origin/main` and on the head, with the flags of the release build being checked (`FLAGS`, for the terminal `--features window`) and its target (`TRIPLE`), then `diff` the two outputs.
 
 ```
 set -euo pipefail
-cargo metadata --locked --format-version 1 --filter-platform TRIPLE FLAGS \
-  | python3 -I closure.py "$PWD" Cargo.lock lumen-decoder lumen-holder > decoder-TRIPLE.txt
-cargo metadata --locked --format-version 1 --filter-platform TRIPLE FLAGS \
-  | python3 -I closure.py "$PWD" Cargo.lock lumen-term > terminal-TRIPLE.txt
+cargo tree --locked -p lumen-decoder -p lumen-holder --target TRIPLE -e normal,build \
+  --prefix depth --format '{p}|{f}' > decoder.raw
+python3 -I closure.py "$PWD" Cargo.lock < decoder.raw > decoder-TRIPLE.txt
+cargo tree --locked -p lumen-term FLAGS --target TRIPLE -e normal,build \
+  --prefix depth --format '{p}|{f}' > terminal.raw
+python3 -I closure.py "$PWD" Cargo.lock < terminal.raw > terminal-TRIPLE.txt
 ```
 
-`FLAGS` is the build's feature flags in `cargo metadata` form (for the terminal, `--features lumen-term/window`). Run the same commands on `origin/main` and on the head and `diff` the files. `cargo metadata --locked` resolves from the lockfile and fails if it would have to change it.
+`cargo tree` resolves the selected packages and flags the way the matching `cargo build` does, from the lockfile, and `--locked` makes it fail rather than change the lockfile.
 
 ```python
-"""Normalised resolved-graph record for one shipped configuration.
+"""usage: python3 -I closure.py WORKSPACE_ROOT LOCKFILE < cargo-tree-output
 
-usage: cargo metadata ... | python3 -I closure.py WORKSPACE_ROOT LOCKFILE ROOT_PACKAGE...
-Prints, for every package reachable from the roots through normal and build
-dependencies, one line: name version source checksum features edges. Paths are
-workspace-relative, dev dependencies are left out, and any problem is an error.
-"""
-import json, re, sys
+Reads `cargo tree --prefix depth --format '{p}|{f}'` output and prints it again with
+the lockfile checksum of every registry package added and checkout paths removed.
+The depth numbers and the order are kept, so the dependency edges stay in the record.
+Any line it cannot read, and any package missing from the lockfile, is an error."""
+import re, sys
 
-root, lockfile, roots = sys.argv[1].rstrip("/"), sys.argv[2], sys.argv[3:]
-meta = json.load(sys.stdin)
+root, lockfile = sys.argv[1].rstrip("/"), sys.argv[2]
 lock = {}
 for block in open(lockfile).read().split("[[package]]")[1:]:
     name = re.search(r'name = "([^"]+)"', block).group(1)
     version = re.search(r'version = "([^"]+)"', block).group(1)
     source = re.search(r'source = "([^"]+)"', block)
     checksum = re.search(r'checksum = "([^"]+)"', block)
-    lock[(name, version, source.group(1) if source else "")] = checksum.group(1) if checksum else "-"
+    lock[(name, version)] = (source.group(1) if source else "", checksum.group(1) if checksum else "-")
 
-packages = {p["id"]: p for p in meta["packages"]}
-nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-start = [i for i, p in packages.items() if p["name"] in roots and p["source"] is None]
-if len(start) != len(roots):
-    sys.exit("root packages not found: %s" % roots)
-
-def edges(node):
-    for dep in node["deps"]:
-        if any(k["kind"] in (None, "build") for k in dep["dep_kinds"]):
-            yield dep["pkg"]
-
-seen, todo = set(), list(start)
-while todo:
-    i = todo.pop()
-    if i in seen:
+line_re = re.compile(r"^(\d+)(\S+) v(\S+?)(?: \(([^)]*)\))?( \(\*\))?\|(.*)$")
+out = []
+for raw in sys.stdin.read().splitlines():
+    if not raw.strip():
         continue
-    seen.add(i)
-    todo.extend(edges(nodes[i]))
-
-def label(i):
-    p = packages[i]
-    src = p["source"] or ("path:" + p["manifest_path"].replace(root + "/", "").rsplit("/Cargo.toml", 1)[0])
-    return p["name"], p["version"], src
-
-lines = []
-for i in seen:
-    name, version, src = label(i)
-    if src.startswith("path:"):
-        checksum = "-"
+    m = line_re.match(raw)
+    if not m:
+        sys.exit("cannot read: " + raw)
+    depth, name, version, where, again, feats = m.groups()
+    if where and where.startswith(root + "/"):
+        source, checksum = "path:" + where[len(root) + 1:], "-"
+    elif where and where.startswith("/"):
+        sys.exit("path outside the workspace: " + raw)
     else:
-        key = (name, version, src)
-        if key not in lock:
-            sys.exit("not in the lockfile: %s %s %s" % key)
-        checksum = lock[key]
-    feats = ",".join(sorted(nodes[i]["features"]))
-    deps = ",".join(sorted("%s %s" % label(d)[:2] for d in edges(nodes[i])))
-    lines.append(" | ".join([name, version, src, checksum, feats, deps]))
-print("\n".join(sorted(lines)))
+        if (name, version) not in lock:
+            sys.exit("not in the lockfile: %s %s" % (name, version))
+        source, checksum = lock[(name, version)]
+    out.append(" | ".join([depth, name, version, source, checksum, feats, "(repeat)" if again else ""]))
+if not out:
+    sys.exit("empty tree")
+print("\n".join(out))
 ```
 
 ### Registry checksums of the versions reviewed (SHA-256, all matched the downloaded `.crate`):
