@@ -381,6 +381,19 @@ def summarize(rows):
     return cats
 
 
+def rss_floor(limits=None):
+    """Peak resident size the host reports for a worker that does nothing.
+
+    On Linux the kernel counts the parent's resident size at fork in the
+    child's peak, so no reading can be lower than this. A reading at or below
+    it means "at most the floor". Zero if no no-op binary is found.
+    """
+    for exe in ("/bin/true", "/usr/bin/true"):
+        if os.path.exists(exe):
+            return run_worker([exe], b"", limits)["peak_rss"]
+    return 0
+
+
 def probe_startup(argv, runs, limits=None):
     walls, rsses = [], []
     for _ in range(runs):
@@ -397,6 +410,7 @@ def probe_startup(argv, runs, limits=None):
         "wall_p95_s": p95,
         "wall_max_s": walls[-1],
         "peak_rss_max": max(rsses),
+        "rss_floor": rss_floor(limits),
     }
 
 

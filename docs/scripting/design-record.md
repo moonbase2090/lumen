@@ -89,7 +89,7 @@ These are the host's own limits, independent of the runtime. A runtime that also
 - CPU time, by a resource limit, and a wall-clock timeout as a backstop for a worker that stalls without using CPU.
 - Memory, by an address-space limit where the platform has one, and by the peak resident size the host reads after the run.
 - Input and output size, by the worker and by the host's read cap.
-- Open files, processes and file size, by resource limits, and the core-dump size set to zero.
+- Open files and file size, by resource limits, and the core-dump size set to zero. Processes are not limited by a resource limit (a per-user limit counts unrelated processes); the host kills the whole process group and checks that no member is left.
 
 ## Platforms
 

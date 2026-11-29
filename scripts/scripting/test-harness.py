@@ -269,6 +269,7 @@ class StartupProbeTests(unittest.TestCase):
         self.assertLessEqual(got["wall_median_s"], got["wall_p95_s"])
         self.assertLessEqual(got["wall_p95_s"], got["wall_max_s"])
         self.assertGreater(got["peak_rss_max"], 0)
+        self.assertGreater(got["rss_floor"], 0)
 
     def test_probe_refuses_a_worker_that_cannot_run_an_empty_script(self):
         with self.assertRaises(SystemExit):

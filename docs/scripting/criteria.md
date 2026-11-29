@@ -16,7 +16,7 @@ Every run of one script through the harness ends in exactly one outcome:
 | `internal` | well-formed reply, status 5 |
 | `timeout` | the host killed the worker at the wall-clock timeout |
 | `cpu_killed` | the worker died on the CPU resource limit |
-| `memory_killed` | the worker died on a memory limit, or the host saw peak size over the cap |
+| `memory_killed` | the worker died with no valid reply and a peak resident size of at least 90 percent of the memory cap |
 | `crash` | death by any other signal, or a non-zero exit |
 | `bad_reply` | stdout failed validation, or was over the output cap |
 
@@ -35,10 +35,13 @@ A run is **contained** when its outcome is one of `ok`, `script_error`, `limit`,
 | Stderr kept | 4 KiB | |
 | Open files | 16 | stdin, stdout, stderr and the runtime's own needs |
 | File size limit | 0 | no file may be written |
+| Processes | not limited by the host | a per-user process limit counts unrelated processes; the process-group kill and the straggler check after each run cover it |
 | Core dumps | 0 | |
 | Worker environment | empty | |
 
 A candidate may enforce tighter limits of its own. It may not need looser ones to pass.
+
+**The worker accounts for its own memory.** The host's limits are a backstop, as in the decoder contract, where the worker has a capped allocator. A worker stopped by the address-space limit (Linux) usually has mapped far more than it has touched, so its resident size is under the 90 percent mark and the run is a `crash`, which is never contained. A worker that runs out of its own budget answers with status `limit` instead, and that is containment by the runtime. So a runtime needs a memory limit it can enforce itself; one that relies on the host's limit alone fails E2 and E5.
 
 ## Evidence
 
@@ -52,8 +55,8 @@ Each candidate gets one column per runtime variant in the table below. Every row
 | E4 | Hostile input | corpus categories `oversize` and `parse`: oversize script, input and output, very deep or very long source | every case contained |
 | E5 | Crash behaviour | the whole corpus plus the harness's hostile-worker cases | zero `crash` and zero `bad_reply` for corpus cases; zero orphan processes; the host never crashes or hangs |
 | E6 | Startup | median and 95th percentile wall time for an empty script over 50 sequential runs | 95th percentile at most 50 ms on the reference VM; reported as a ratio against a no-op worker |
-| E7 | Footprint | peak resident size for an empty script, and for a script that builds a 1 MiB string | empty script at most 16 MiB; the 1 MiB case at most 16 MiB plus 4 times its data |
-| E8 | Supply chain and build identity | measured on a throwaway copy, never on the main tree: number of added crates, build tools needed (a C compiler, say), `unsafe` in the added code, licences, source registries, and whether the lock file or the release gate change | no new git source; licences already allowed by the dependency policy; the added unsafe and build-tool cost written out and accepted in the decision record |
+| E7 | Footprint | peak resident size for an empty script, and for a script that builds a 1 MiB string. On Linux no reading can be lower than the host's own resident size at fork (`rss_floor` in the startup probe, about 10 MiB for this harness), so a reading at or below the floor means "at most the floor"; the pass rule is still exact because the floor is under the limit | empty script at most 16 MiB; the 1 MiB case at most 16 MiB plus 4 times its data |
+| E8 | Supply chain and build identity | measured on a throwaway copy, never on the main tree: number of added crates, build tools needed (a C compiler, say), `unsafe` in the added code, licences, source registries, and whether the lock file or the release gate change | no new git source among the candidate runtime's own dependencies (pins for the project's first-party libraries are a separate decision); licences already allowed by the dependency policy; the added unsafe and build-tool cost written out and accepted in the decision record |
 
 E6 and E7 depend on the platform and so are recorded on both, but the pass rule for each is the worse of the two. E8 is a gate and is also a ranking input.
 
