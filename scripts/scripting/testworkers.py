@@ -158,6 +158,13 @@ def main():
         for i in range(0, len(hog), 4096):
             hog[i] = 1
         return reply(0, b"x")
+    if mode == "address-space-hog":
+        import mmap
+        read_request()
+        # Maps far more than the address-space limit allows and touches none of
+        # it, so the resident size stays small.
+        mmap.mmap(-1, 512 << 20)
+        return reply(0, b"x")
     if mode == "orphan":
         read_request()
         subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"])

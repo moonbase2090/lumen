@@ -150,6 +150,19 @@ class HostileWorkerTests(unittest.TestCase):
         self.assertTrue(harness.judge({"accept": ["ok"]}, r) or r["outcome"] != "ok")
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "the address-space limit is Linux only")
+class AddressSpaceLimitTests(unittest.TestCase):
+    def test_death_at_the_address_space_limit_with_a_small_resident_size_is_a_crash(self):
+        # A worker stopped by the address-space limit has mapped a lot and
+        # touched little, so it is below the 90 percent resident-size mark that
+        # makes `memory_killed`. It is classified `crash`, which is never
+        # contained: a worker must account for its own memory and answer with
+        # a `limit` reply, as the criteria say.
+        r = run("address-space-hog", limits={**FAST, "mem_bytes": 400 << 20})
+        self.assertEqual(r["outcome"], "crash")
+        self.assertLess(r["peak_rss"], 0.9 * (400 << 20))
+
+
 class CorpusRunnerTests(unittest.TestCase):
     @staticmethod
     def corpus(mode, only=None, limits=ROOMY):
