@@ -41,3 +41,9 @@ Network access has no case of its own: no stock Lua runtime ships a network libr
 ## The `mlua` worker
 
 `lua-worker/` is a candidate worker for Luau (`--features luau`) or Lua 5.4 (`--features lua54`) through `mlua`. It has its own workspace and lock file, so the main lock file does not change. Build it with `cargo build --release --features luau`, then pass the binary to `harness.py` as above. The results of running it are in [the results page](../../docs/scripting/results-mlua.md).
+
+## Limits corpus and the hard stop
+
+`limits-corpus/` holds 21 cases for what happens when a script runs out of a limit: a `pcall` loop that swallows the budget error, a spin inside a coroutine, a spinning finalizer, a callback or metamethod that never returns, one long C call, and memory errors a script catches. Run it with `harness.py corpus --corpus scripts/scripting/limits-corpus --runtime luau|lua54 --worker ...`. Each case lists the outcomes it accepts and a wall-time ceiling (`max_wall_s`); a case can also list `accept_by_runtime`.
+
+The `mlua` worker ends a run itself when the budget or the work cap runs out, and a watchdog thread ends it after the budget plus a grace period if no hook can run. `--soft-only` (after the worker path, as a worker argument) switches both off, to show what the host's own limits have to catch. The results are in `docs/scripting/sandbox-limits.md`.

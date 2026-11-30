@@ -232,12 +232,10 @@ fn start_watchdog() {
     if SOFT_ONLY.load(Ordering::Relaxed) {
         return;
     }
-    let _ = std::thread::Builder::new()
-        .stack_size(128 << 10)
-        .spawn(|| {
-            std::thread::sleep(BUDGET + GRACE);
-            stop("time budget (watchdog)");
-        });
+    let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(|| {
+        std::thread::sleep(BUDGET + GRACE);
+        stop("time budget (watchdog)");
+    });
 }
 
 fn text_of(error: &Error) -> String {

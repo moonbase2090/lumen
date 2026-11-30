@@ -135,6 +135,34 @@ class IsolationTests(unittest.TestCase):
         self.assertTrue(harness.judge({"accept": ["ok"]}, r))
 
 
+class JudgeLimitsTests(unittest.TestCase):
+    """The rules the limits corpus adds: a wall-time ceiling and per-runtime accept lists."""
+
+    def result(self, outcome="limit", wall_s=0.1):
+        return {"outcome": outcome, "wall_s": wall_s, "output": b"", "strays": [], "scratch_left": False,
+                "orphans": [], "files_created": [], "rss_over": False}
+
+    def test_a_case_over_its_wall_ceiling_fails_even_when_the_outcome_is_accepted(self):
+        case = {"accept": ["limit"], "max_wall_s": 0.5}
+        self.assertEqual(harness.judge(case, self.result(wall_s=0.2)), [])
+        self.assertEqual(len(harness.judge(case, self.result(wall_s=0.9))), 1)
+
+    def test_a_per_runtime_accept_list_replaces_the_default_for_that_runtime_only(self):
+        case = {"accept": ["limit"], "accept_by_runtime": {"luau": ["ok", "limit"]}}
+        self.assertEqual(harness.judge(case, self.result("ok"), "luau"), [])
+        self.assertEqual(len(harness.judge(case, self.result("ok"), "lua54")), 1)
+        self.assertEqual(len(harness.judge(case, self.result("ok"))), 1)
+
+    def test_the_limits_corpus_loads_and_every_script_exists(self):
+        corpus = os.path.join(HERE, "limits-corpus")
+        cases = harness.load_manifest(corpus)
+        self.assertGreaterEqual(len(cases), 20)
+        for case in cases:
+            self.assertTrue(os.path.exists(os.path.join(corpus, case["file"])), case["id"])
+            self.assertIn("max_wall_s", case)
+            self.assertTrue(harness.case_request(case, corpus=corpus))
+
+
 class HostileWorkerTests(unittest.TestCase):
     """The worker is hostile by assumption: each way it can misbehave is a typed outcome."""
 
