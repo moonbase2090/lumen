@@ -1,6 +1,6 @@
 [package]
 name = "bright-elements"
-description = "The one crate that depends on the Lunatui element library; nothing in the terminal or the decoder depends on it yet"
+description = "The one crate that depends on the Lunatui and Graphite libraries; nothing in the terminal or the decoder depends on it yet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+graphite-core.workspace = true
 lunatui-core.workspace = true
 
 [lints]
