@@ -14,3 +14,4 @@ __pycache__/
 
 # Scripting spike worker build output
 /scripts/scripting/lua-worker/target*/
+/scripts/scripting/rust-lua-worker/target*/
