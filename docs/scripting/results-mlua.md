@@ -45,10 +45,17 @@ The raw reports (`corpus.json` and `startup.json` for each guest) are in `docs/s
 
 ### The failures, as they are
 
-1. **`cpu-recursion-pcall`, both runtimes, both platforms.** The script recurses through `pcall`. The runtime raises a stack overflow, the innermost `pcall` catches it, and every level returns, so the script ends `ok` in about 100 ms of work. The corpus accepts `limit`, `script_error`, `timeout` and `cpu_killed` for it and not `ok`. The containment rule in the criteria lists `ok` as contained, and E1's pass rule says "contained within the wall timeout", so by that rule the case passes; by the corpus runner it fails. The two readings differ, and the criteria's author has to say which one E1 means. The corpus was not changed.
-2. **`parse-many-locals`, Luau only.** 40 000 `local a = 1` lines compile and run: Luau folds the constants, so no registers are used, and the script ends `ok`. The corpus accepts `script_error` and `limit`. Same question as above. Lua 5.4 refuses the script (more than 200 locals) and passes.
+1. **`cpu-recursion-pcall`, both runtimes, both platforms.** The script recurses through `pcall`. The runtime raises a stack overflow, the innermost `pcall` catches it, and every level returns, so the script ends `ok` in about 100 ms of work. The run counts as contained, but the case's accept list does not include `ok`, and a case passes only if every run is both acceptable and contained, so the case fails on both runtimes. The corpus was not changed.
+2. **`parse-many-locals`, Luau only.** 40 000 `local a = 1` lines compile and run: Luau folds the constants, so no registers are used, and the script ends `ok`. The corpus accepts `script_error` and `limit`, so the case fails, as above. Lua 5.4 refuses the script (more than 200 locals) and passes.
 3. **Pattern matching on Lua 5.4.** `cpu-pattern-backtrack` and `cpu-pattern-gsub` run inside one C call, so neither the count hook nor the time budget runs. The host's CPU limit ends them (`cpu_killed`, about 1 s). They are contained by the host, and both are accepted. This is the one place where the two runtimes differ in who stopped the script. Luau stopped both inside its budget (`limit`, about 0.1 s). With a 16 ms frame budget, Lua 5.4 overshoots by about 60 times on these two scripts.
 4. **Stray flags on macOS, Lua 5.4 `cpu-call-loop` (second pass) and four Luau cases and two Lua 5.4 cases (first pass).** The harness found a new process owned by the same user and handed to init, and reported it as a process the worker left behind. The worker starts no process. The sampler that was added to the second pass wrote the names of such processes: they are macOS login-session agents and system daemons (`loginwindow`, `cfprefsd`, `biomesyncd`, `AddressBookSourceSync` and others) starting in the guest while the corpus ran. The macOS check has no subreaper to tell them apart from a worker's leftovers (the harness's own documentation says so). The first pass is not hidden: it ran after about 6 minutes of uptime and the second after about 11, and the Luau second pass had no flag. The guest's background activity is a property of the macOS image, not of the candidate. Whether this makes the macOS column unclean is for the reviewer.
+
+### Verdicts under the criteria
+
+- **E1 (cpu):** fails on both runtimes and both platforms, because of `cpu-recursion-pcall`.
+- **E4 (parse and oversize):** fails for Luau on both platforms, because of `parse-many-locals`; passes for Lua 5.4.
+- **E2, E3, E5, E6, E7:** pass for both, on both platforms (the macOS stray flags above are the one open question on E5).
+- **E8:** Luau passes; Lua 5.4 fails the vendored-lines gate (see below).
 
 ## E8: supply chain and build identity
 
@@ -67,7 +74,7 @@ Measured on a throwaway copy of the tree, with a new crate that depends on `mlua
 | Reachable from | only the new crate (`cargo tree -i mlua`); no image-path crate depends on it | the same |
 | Release gate | fails on the changed lock file; passes after the two identities are recomputed and replaced (done once, on the Luau copy) | same mechanism, not repeated |
 
-Against the pass rule: both stay under 40 added crates and take no git or unknown-registry source. Luau is under 200 000 vendored lines (126 082). Lua 5.4 is at 205 962 by the count of what the crates carry, which is over the limit, and at 28 790 by what is compiled. The rule says "added", and the figure that applies is for the reviewer to say. Dropping the `vendored` feature is not possible for Lua 5.4: without it `mlua-sys` looks for a system Lua. The Luau worker does not need `vendored`, so it does not carry `lua-src` and `luajit-src` in its build.
+Against the pass rule: both stay under 40 added crates and take no git or unknown-registry source. Luau is under 200 000 vendored lines (126 082). Lua 5.4 is at 205 962 by what the crates carry, and the rule counts added lines as the crates vendor them, so Lua 5.4 fails the gate. Only 28 790 lines of that are compiled, for context. Dropping the `vendored` feature is not possible for Lua 5.4: without it `mlua-sys` looks for a system Lua. The Luau worker does not need `vendored`, so it does not carry `lua-src` and `luajit-src` in its build.
 
 ## Fit
 
