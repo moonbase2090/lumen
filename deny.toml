@@ -25,4 +25,5 @@ unknown-git = "deny"
 allow-git = [
     "https://github.com/moonbase2090/Prismattyc",
     "https://github.com/moonbase2090/lunatui",
+    "https://github.com/moonbase2090/graphite",
 ]
