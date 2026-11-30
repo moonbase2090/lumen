@@ -8,7 +8,7 @@ This page records what the two `mlua` candidates did in the harness. It follows 
 |---|---|
 | Candidates | `mlua` 0.12.3 with Luau (`luau0-src` 0.24.1, Luau 0.748), and `mlua` 0.12.3 with Lua 5.4 (`lua-src` 551.1.1, Lua 5.4.9) |
 | Worker | `scripts/scripting/lua-worker`, built with `--features luau` or `--features lua54`, release profile |
-| Head | the commit this page is part of, built from a clean clone in each guest |
+| Head | the worker and harness as they were at the commit that added the worker's vendored-feature change, on top of the first scripting follow-up, built from a clean clone in each guest. Since then the harness gained a check that stops it when the process table cannot be read (a few lines in `harness.py`); the worker's code and this page's numbers are unchanged by it |
 | Guests | one fresh full VM per candidate per platform, 4 virtual CPUs, 8 GiB, nothing else running, deleted afterwards. Ubuntu 24.04 aarch64 (GCC 13.3) and macOS 26.6 arm64 (Apple clang 21), Rust 1.100.1 |
 | Harness | `harness.py corpus --detect-strays` (5 runs per case), `startup --runs 50`, and `run` for the two footprint scripts; the harness's own tests ran in each guest and passed |
 | Corpus | 84 cases: cpu 17, escape 27, memory 14, parse 11, oversize 7, output 3, pure 5 |
