@@ -117,6 +117,9 @@ pub fn classify_text(text: &str) -> u8 {
         || text.contains("out of memory")
         || text.contains("instruction limit")
         || text.contains("time budget")
+        || text.contains("too complex")
+        || text.contains("budget exhausted")
+        || text.contains("memory budget")
     {
         LIMIT
     } else if text.contains("denied") {
