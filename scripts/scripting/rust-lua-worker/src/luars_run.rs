@@ -33,6 +33,7 @@ pub fn run(script: &[u8], input: &[u8], budget: Duration) -> (u8, Vec<u8>) {
     let config = SandboxConfig::default()
         .with_stdlib(Stdlib::Coroutine)
         .with_global("input", input_value)
+        .with_global("print", LuaValue::nil())
         .with_instruction_limit(WORK_CAP)
         .with_memory_limit(HEAP_LIMIT as isize)
         .with_timeout(budget);
