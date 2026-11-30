@@ -7,6 +7,9 @@ version = "0.10"
 [policy.lumen-term]
 audit-as-crates-io = true
 
+[policy.lunatui-core]
+audit-as-crates-io = true
+
 [policy.portable-pty]
 audit-as-crates-io = true
 
@@ -400,6 +403,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.lumen-term]]
 version = "0.1.0-preview.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.lunatui-core]]
+version = "0.1.48@git:e2fadaf9990673ce0ca51915003178d2a37e49e1"
 criteria = "safe-to-deploy"
 
 [[exemptions.memchr]]

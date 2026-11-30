@@ -47,6 +47,22 @@ Reviewed at `ca7b9f8d6541`:
 
 The VT core's unsafe code is a review obligation in this repository: the tool does not cover those crates, so nothing waives it. The pin is the control: `Cargo.toml` pins the revision, `deny.toml` allows only that repository as a git source, and a change of the revision changes the report (the package versions and counts), which fails the check until this table is looked at again.
 
+## The Lunatui core crate
+
+One crate from the Lunatui repository is pinned: `lunatui-core` 0.1.48 at `e2fadaf9990673ce0ca51915003178d2a37e49e1`, a commit on that repository's default branch. Only `bright-elements`, a new crate that is not published, declares the dependency. No existing crate depends on `bright-elements`, so the terminal, the decoder, the holder and the sealed layers do not link it (the dependency trees of `lumen-term` and `lumen-decoder` are unchanged; see the pull request that added the pin).
+
+| Item | What was found |
+|---|---|
+| Source | `Cargo.toml` names the 40-character commit; `Cargo.lock` records the same commit; `deny.toml` allows the repository as a git source and `cargo vet` carries an exemption for exactly that version and commit. |
+| License | `MIT AND Unicode-3.0` in the manifest; the repository's `LICENSE` is MIT. Both are on the allow list. |
+| Registry dependencies | `unicode-segmentation` 1.13.3, which the lock already carries at that version. `libm` is optional (the `render-color` feature) and is not enabled, so it is not in the lock. No registry package is added. |
+| Build script, proc macro | None. |
+| `std::fs`, `std::net`, `std::process`, `std::env`, `extern "C"` | None in the crate's source. |
+| Unsafe code | 24 `unsafe` tokens in four files, all under `src/simd/`: the printable-width and first-mismatch kernels for SSE2, AVX2 and NEON (`ascii_width.rs` 9, `first_mismatch.rs` 10, `detect.rs` 2, `mod.rs` 3), a `cpuid` and `xgetbv` read, and one `unsafe impl Sync` for a table of function pointers that is published once behind an atomic flag. |
+| What was read | `mod.rs` (the publication of the kernel table), `ascii_width.rs` (all three kernels) and the call sites in `first_mismatch.rs` and `detect.rs`. Each unsafe block carries a `SAFETY` comment; the loads stay inside the slice by a length check before each one. The `first_mismatch.rs` kernels, the `cpuid` assembly in `detect.rs` and `row_diff.rs` (no `unsafe`) were not read line by line. The rest of the crate (about 25 files) has no `unsafe` and was searched, not read. |
+
+The `lunatui-core` source was read at the pinned commit. Nothing in the repository calls into it yet, so none of this code runs in a Bright binary.
+
 ## What this does not claim
 
 - That the 252 exempted dependencies are audited. They are not.
