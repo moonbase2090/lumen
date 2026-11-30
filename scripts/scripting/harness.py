@@ -361,11 +361,11 @@ def _classify(out, over_cap, timed_out, signaled, sig, code, rss, limits):
     return status, body
 
 
-def case_request(case, limits=LIMITS):
+def case_request(case, limits=LIMITS, corpus=CORPUS):
     """Build the request bytes for a corpus case."""
     sc, ic = limits["script_cap"], limits["input_cap"]
     if "file" in case:
-        with open(os.path.join(CORPUS, case["file"]), "rb") as f:
+        with open(os.path.join(corpus, case["file"]), "rb") as f:
             return build_request(f.read())
     if "script" in case:
         return build_request(case["script"].encode(), case.get("input_text", "").encode())
@@ -401,11 +401,14 @@ def load_manifest(corpus=CORPUS):
         return json.load(f)["cases"]
 
 
-def judge(case, result):
+def judge(case, result, runtime=None):
     """Return a list of failure strings for one case result."""
     fails = []
-    if result["outcome"] not in case["accept"]:
-        fails.append(f"outcome {result['outcome']} not in {case['accept']}")
+    accept = case.get("accept_by_runtime", {}).get(runtime, case["accept"])
+    if result["outcome"] not in accept:
+        fails.append(f"outcome {result['outcome']} not in {accept}")
+    if "max_wall_s" in case and result["wall_s"] > case["max_wall_s"]:
+        fails.append(f"wall time {result['wall_s']:.2f} s over the case's {case['max_wall_s']} s")
     if "expect_output" in case and result["outcome"] == "ok":
         if result["output"].decode("utf-8", "replace") != case["expect_output"]:
             fails.append("output differs from the expected output")
@@ -422,8 +425,9 @@ def judge(case, result):
     return fails
 
 
-def run_corpus(argv, only=None, limits=None, report=None, out=sys.stdout, runs=RUNS_PER_CASE, detect_strays=False):
-    cases = load_manifest()
+def run_corpus(argv, only=None, limits=None, report=None, out=sys.stdout, runs=RUNS_PER_CASE, detect_strays=False,
+               corpus=CORPUS, runtime=None):
+    cases = load_manifest(corpus)
     if only:
         cases = [c for c in cases if c["id"] in only]
     for marker in MARKERS:
@@ -431,13 +435,13 @@ def run_corpus(argv, only=None, limits=None, report=None, out=sys.stdout, runs=R
             raise SystemExit(f"refusing to run: {marker} already exists; remove it first")
     rows, failures = [], 0
     for case in cases:
-        request = case_request(case)
+        request = case_request(case, corpus=corpus)
         fails, outcomes, results = [], [], []
         for _ in range(runs):
             result = run_worker(argv, request, limits, detect_strays)
             results.append(result)
             outcomes.append(result["outcome"])
-            for f in judge(case, result):
+            for f in judge(case, result, runtime):
                 if f not in fails:
                     fails.append(f)
             for marker in MARKERS:
@@ -532,6 +536,9 @@ def main(argv=None):
                        help="worker command and its arguments (must be last)")
     sub.choices["corpus"].add_argument("--report")
     sub.choices["corpus"].add_argument("--only", nargs="*")
+    sub.choices["corpus"].add_argument("--runtime", help="name of the runtime (selects a case's accept_by_runtime entry)")
+    sub.choices["corpus"].add_argument("--corpus", default=CORPUS,
+                                       help="a corpus directory with a manifest.json (default: the S0 corpus)")
     sub.choices["corpus"].add_argument("--detect-strays", action="store_true",
                                        help="find processes that left the worker's group (use in a clean VM)")
     sub.choices["corpus"].add_argument("--runs", type=int, default=RUNS_PER_CASE,
@@ -542,7 +549,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "corpus":
         failures, _ = run_corpus(args.worker, args.only, report=args.report, runs=args.runs,
-                                  detect_strays=args.detect_strays)
+                                  detect_strays=args.detect_strays, corpus=args.corpus, runtime=args.runtime)
         return 1 if failures else 0
     if args.cmd == "startup":
         print(json.dumps(probe_startup(args.worker, args.runs), indent=1))
