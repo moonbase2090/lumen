@@ -1,6 +1,14 @@
-//! `luars`: a register VM with a `sandbox` feature. The sandbox config gives an
-//! instruction limit, a memory limit and a wall-clock timeout, all enforced
-//! inside the VM. Its strings are `&str`, so the input is passed as text.
+//! `luars`: a register VM with a `sandbox` feature.
+//!
+//! Requested here: a `SandboxConfig` with an instruction limit, a memory limit
+//! and a wall-clock timeout, plus `SafeOption::max_memory_limit`. Observed in
+//! the runs (see `docs/scripting/results-pure-rust.md`): the sandbox's runtime
+//! limits are installed only by `execute_sandboxed` on an internal state, and
+//! this worker runs the chunk through the public `Lua` type, where
+//! `with_sandbox` gives the chunk its own environment but no limit stopped a
+//! script. Time was bounded by the worker's watchdog, and large allocations
+//! were not bounded at all. Its strings are `&str`, so the input is passed as
+//! text.
 
 use crate::{HEAP_LIMIT, OK, SCRIPT_ERROR, classify_text, truncate};
 use luars::{Lua, LuaApi, LuaValue, SafeOption, SandboxConfig, Stdlib};

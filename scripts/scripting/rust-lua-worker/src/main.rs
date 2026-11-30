@@ -7,6 +7,8 @@
 //! bounding time and memory. The shared part here is the protocol, the size
 //! caps, the watchdog thread and the reply.
 
+#![forbid(unsafe_code)]
+
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;

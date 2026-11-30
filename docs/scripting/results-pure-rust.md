@@ -5,7 +5,7 @@ This page triages four pure-Rust Lua implementations in the same harness as [the
 ## Summary
 
 - All four candidates were built as workers in one new crate, `scripts/scripting/rust-lua-worker`, one Cargo feature each, and run through the S0 corpus (84 cases) and the limits corpus (23 cases) in a fresh Ubuntu virtual machine each.
-- **`lunita` was taken to a prototype** because it was the only one that ended every limit case by itself and failed one S0 case (`cpu-recursion-pcall`, the case the two `mlua` runtimes also fail). It was then run on macOS too.
+- **`lunita` was taken to a prototype** because it was the only one that failed a single S0 case and passed every limits case, none of them ended by the host, (`cpu-recursion-pcall`, the case the two `mlua` runtimes also fail), with the caveats in the tables (two of its limits cases were accepted errors, and no finalizer was exercised on any candidate). It was then run on macOS too.
 - `piccolo` has no memory limit and a core library with holes. `luars` aborts the worker on large allocations and, through its public interface, did not enforce its own time and instruction limits. `omnilua` aborts the worker on one memory case and lets two spin patterns past its instruction budget when the watchdog is off.
 - With a 16 ms per-frame budget, the longest `lunita` run was 18 ms on Ubuntu and 31 ms on macOS.
 - Added to the lock file, `lunita` brings 4 crates and no C or C++ at all.
@@ -39,12 +39,15 @@ All four also run under the worker's watchdog thread (the budget plus 50 ms), th
 
 | | `lunita` | `piccolo` | `luars` | `omnilua` |
 |---|---|---|---|---|
-| S0 corpus (84 cases) | 83 pass | 80 pass | 79 pass | 82 pass |
+| S0 corpus (84 cases) | 83 pass | 80 pass | 78 pass | 82 pass |
 | S0 failures | `cpu-recursion-pcall` (`ok`) | `escape-globals-reach`, `pure-string-lib` (error: a function the script uses is missing), `memory-unpack-huge` and `parse-long-line` (crash) | `cpu-recursion-pcall`; `memory-gsub-grow`, `memory-string-doubling`, `memory-table-fill`, `memory-table-hash-fill` (crash); `pure-input-1m` (wrong output) | `cpu-recursion-pcall`; `memory-table-hash-fill` (crash) |
-| S0 cases not ended by the runtime (host kill or crash) | 0 | 3 | 6 | 2 |
+| S0 cases that fail and were not ended by the runtime (a crash) | 0 | 2 (`memory-unpack-huge`, `parse-long-line`) | 4 (`memory-gsub-grow`, `memory-string-doubling`, `memory-table-fill`, `memory-table-hash-fill`) | 1 (`memory-table-hash-fill`) |
+| S0 cases that pass and were ended by the host (an accepted `memory_killed`) | 0 | 1 (`memory-string-doubling`) | 2 (`memory-closure-chain`, `memory-coroutines`) | 1 (`memory-coroutines`) |
 | Limits corpus, watchdog on (23 cases) | 23 pass | 22 pass | 20 pass | 22 pass |
+| of the passes: accepted errors because a function the script needs is missing, so the stop path was not exercised | 2 (`coroutine-spin`, `coroutine-pcall-spin`) | 7 (`xpcall-handler-spin`, `coroutine-spin`, `coroutine-pcall-spin`, `c-call-pattern-backtrack`, `c-call-pattern-gsub`, `c-call-gsub-callback-spin`, `c-call-sort-comparator-spin`) | 0 | 0 |
+| passes that ended `ok` on a finalizer case, where no finalizer ran through the stop path (`gc-spin-at-close`, `gc-alloc-in-finalizer`, `gc-error-in-finalizer`) | 3 | 3 | 3 | 3 |
 | Limits failures | none | `memory-concat-doubling` (ended by the host's memory limit) | `memory-string-rep`, `memory-concat-doubling`, `memory-error-swallowed` (crash) | `xpcall-handler-spin` (error in the handler) |
-| Limits corpus, watchdog off | 23 pass | 22 pass | 16 more cases ended by the host's CPU limit | 3 more cases ended by the host's CPU limit |
+| Limits corpus, watchdog off: cases passing | 23 | 22 | 4 (16 cases ended by the host's CPU limit and 3 crashed) | 19 (`xpcall-handler-spin` fails as with the watchdog on, and 3 cases are ended by the host's CPU limit) |
 | Limits corpus at 16 ms: longest run | 0.018 s | 0.080 s | 0.36 s | 0.078 s |
 | Startup, empty script (median, p95) | 1.0 ms, 1.3 ms | 0.9 ms, 1.2 ms | 3.4 ms, 6.7 ms | 1.2 ms, 1.8 ms |
 | Highest peak resident size in the S0 memory cases | 32.9 MB | 61.3 MB | 64.2 MB | 65.2 MB |
@@ -64,7 +67,7 @@ The stepping design does what the limits page needed a watchdog for: a `pcall` l
 
 ### `piccolo`
 
-No memory limit exists in the library. The host's check between steps works for slow growth, and `memory-concat-doubling` and `memory-string-doubling` are ended by the host's memory limit (`memory_killed`), because one step can allocate past 32 MiB. Two S0 cases crash the worker. Seven of the 23 limits cases ended in a script error with "expected function, found nil" or the like, so they could not test their hazard (`xpcall-handler-spin`, `coroutine-spin`, `coroutine-pcall-spin`, the two pattern cases, the `gsub` callback and the `table.sort` comparator): `xpcall`, `coroutine.wrap` and pieces of the `string` and `table` libraries are missing. Its 22 of 23 is better than the number of hazards it was actually tested on. Its README says it is an experimental VM with frequent breaking changes.
+No memory limit exists in the library. The host's check between steps works for slow growth, and `memory-concat-doubling` and `memory-string-doubling` are ended by the host's memory limit (`memory_killed`), because one step can allocate past 32 MiB. Two S0 cases crash the worker. Seven of the 23 limits cases ended in a script error with "expected function, found nil" or the like, so they could not test their hazard (`xpcall-handler-spin`, `coroutine-spin`, `coroutine-pcall-spin`, the two pattern cases, the `gsub` callback and the `table.sort` comparator): `xpcall`, `coroutine.wrap` and pieces of the `string` and `table` libraries are missing. Its 22 of 23 includes those seven accepted errors, so the stop path was exercised on 15 cases, and it failed one of them. Its README says it is an experimental VM with frequent breaking changes.
 
 ### `luars`
 
@@ -82,10 +85,10 @@ Same worker, same method, one virtual machine on each platform.
 |---|---|---|
 | **E1** `cpu`, 17 cases | 16 pass, 1 fail (`cpu-recursion-pcall`, `ok`); all ended by the runtime | same |
 | **E2** `memory`, 14 cases | all pass; peak resident size at most 32.9 MB | all pass; at most 34.3 MB |
-| **E3** `escape`, 27 cases | all pass; no marker created | all pass |
+| **E3** `escape`, 27 cases | all pass; no marker created; stray check run | all pass; no marker created; stray check not run (not verified) |
 | **E4** `parse` and `oversize`, 18 cases | all pass | all pass |
-| **E5** crash and stray | no `crash`, no `bad_reply`, no stray process | no `crash`, no `bad_reply`; stray check not run (it gives false flags on macOS) |
-| **E6** startup, empty script, 50 runs | median 1.0 ms, p95 1.3 ms | median 4.35 ms, p95 5.6 ms |
+| **E5** crash and stray | no `crash`, no `bad_reply`, no stray process | no `crash`, no `bad_reply`; stray check not run (not verified) |
+| **E6** startup, empty script, 50 runs | median 1.0 ms, p95 1.3 ms (not verified: no no-op ratio, shared host) | median 4.35 ms, p95 5.6 ms (not verified, same) |
 | **E7** peak resident size | empty 11.9 MB; 1 MiB string 11.8 MB (the host's floor is 12.0 MB) | empty 2.3 MB; 1 MiB string 3.4 MB |
 | Cases ended by the runtime (S0, 84) | 84 | 84 |
 | Longest `cpu` case | 0.10 s | 0.13 s |
@@ -101,14 +104,16 @@ The worker's budget is the argument `--budget-ms N` (the protocol has no field f
 ### Verdicts under the criteria
 
 - **E1:** fails, because of `cpu-recursion-pcall` (the same case as on both `mlua` runtimes; the corpus is not changed).
-- **E2, E3, E4, E5, E6, E7:** pass on both platforms (E5's stray check is Ubuntu only).
+- **E2, E4, E7:** pass on both platforms.
+- **E3, E5:** pass on Ubuntu, where the stray check ran. **Not verified on macOS**: the criteria require the stray check for them and the macOS run did not use it (it gives false flags there, see [the `mlua` page](results-mlua.md)).
+- **E6:** the numbers are in the table, but the verdict is **not verified** on either platform: the criteria ask for the reference virtual machine's condition (an idle host) and a ratio against a no-op worker. The host Mac was shared with other jobs and no no-op worker was timed.
 - **E8:** four crates added to the lock (`lunita`, `gc-arena`, `gc-arena-derive`, `synstructure`; `ahash`, `hashbrown`, `anyhow`, `syn` and `zerocopy` are already there at compatible versions); no C or C++, no build tool beyond Rust; no git or unknown-registry source; licences MIT or MIT-or-Apache; 53 lines added to the lock file and none removed; 213 `unsafe` tokens in the four added crates, mostly in `gc-arena` (176) and `lunita` (24). Inside the criteria's limits. The lock-file change still changes both build identities, so a pull request that took it into the repository would follow the identity plan. Supply-chain flags from [the review](../plans/lua-supply-chain-review.md) item 6 apply: the crate is weeks old, has three versions, one repository owner and a small number of downloads.
 
 ## What this does not show
 
 - **No runtime is chosen.** `lunita` is the prototype because of what these runs showed; the decision record applies the rule, including cost and fit.
 - **The other three were run with a worker written for this spike.** A different use of their interfaces could change a result, in particular `luars`'s limits (if there is a public way to install them that this spike did not find) and `piccolo`'s missing library functions (a host can add them).
-- **Missing library functions hide hazards.** Seven `piccolo` and two `lunita` limits cases could not test what they were written for; the page says which.
+- **Missing library functions hide hazards.** Seven `piccolo` and two `lunita` limits cases could not test what they were written for, and the three finalizer cases ended `ok` on all four candidates: no finalizer ran through any stop path. The tables say which.
 - **The macOS runs cover `lunita` only.** The other three were run on Ubuntu only.
 - **No fuzzing, no load, no stray check on macOS.** The virtual machines were otherwise idle, but the host Mac was shared with other jobs while they ran.
 - **The cause of the crashes is read from the allocator message and the signal, not traced through each library.**
