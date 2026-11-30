@@ -10,7 +10,7 @@
 use mlua::HookTriggers;
 use mlua::{Error, Lua, LuaOptions, MultiValue, StdLib, Value, VmState};
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 const SCRIPT_CAP: u64 = 1 << 20;
@@ -39,6 +39,29 @@ const fn parse_ms(text: &str) -> u64 {
     n
 }
 
+/// How long after the budget the watchdog thread waits before it ends the run
+/// itself. It covers what no hook can reach: a long C call (a pattern match)
+/// and a finalizer, where Lua turns hooks off.
+const GRACE: Duration = Duration::from_millis(50);
+
+/// The most Lua instructions (Lua 5.4) or interrupt points (Luau: function
+/// calls and loop back-edges) a script may run. It bounds the work even on a
+/// loaded host, where the wall-clock budget would fire for the wrong reason.
+const WORK_CAP: u64 = match option_env!("LUA_WORKER_WORK_CAP") {
+    Some(text) => parse_ms(text),
+    None => {
+        if cfg!(feature = "luau") {
+            1_000_000
+        } else {
+            10_000_000
+        }
+    }
+};
+
+/// Instructions between two hook calls on Lua 5.4.
+#[cfg(not(feature = "luau"))]
+const HOOK_STEP: u64 = 1000;
+
 const OK: u8 = 0;
 const MALFORMED: u8 = 1;
 const SCRIPT_ERROR: u8 = 2;
@@ -49,7 +72,30 @@ const INTERNAL: u8 = 5;
 /// Why the time check stopped the script (0 means it did not).
 static STOPPED: AtomicU8 = AtomicU8::new(0);
 
+/// Set once one thread has started its reply, so the watchdog and the main
+/// thread can never both write one.
+static REPLIED: AtomicBool = AtomicBool::new(false);
+
+/// `--soft-only`: do not end the run from the hook or the watchdog. The script
+/// then sees the budget as an ordinary error. This is the pre-hardening
+/// behaviour, kept to show what the host's own limits have to catch.
+static SOFT_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Work done so far, in the units of `WORK_CAP`.
+static WORK: AtomicU64 = AtomicU64::new(0);
+
+/// The budget ran out: the script does not get to handle this. The reply is
+/// written and the process ends, so nothing the script holds survives.
+fn stop(reason: &str) -> ! {
+    reply(LIMIT, reason.as_bytes())
+}
+
 fn reply(status: u8, out: &[u8]) -> ! {
+    if REPLIED.swap(true, Ordering::SeqCst) {
+        loop {
+            std::thread::park();
+        }
+    }
     let out = if status != OK && out.len() > ERR_CAP {
         &out[..ERR_CAP]
     } else {
@@ -152,14 +198,7 @@ fn build(input: &[u8]) -> mlua::Result<Lua> {
 #[cfg(feature = "luau")]
 fn install_budget(lua: &Lua) -> mlua::Result<()> {
     let deadline = Instant::now() + BUDGET;
-    lua.set_interrupt(move |_| {
-        if Instant::now() >= deadline {
-            STOPPED.store(1, Ordering::Relaxed);
-            Err(Error::runtime("time budget"))
-        } else {
-            Ok(VmState::Continue)
-        }
-    });
+    lua.set_interrupt(move |_| check(deadline, 1));
     Ok(())
 }
 
@@ -168,15 +207,35 @@ fn install_budget(lua: &Lua) -> mlua::Result<()> {
     let deadline = Instant::now() + BUDGET;
     lua.set_hook(
         HookTriggers::new().every_nth_instruction(1000),
-        move |_, _| {
-            if Instant::now() >= deadline {
-                STOPPED.store(1, Ordering::Relaxed);
-                Err(Error::runtime("time budget"))
-            } else {
-                Ok(VmState::Continue)
-            }
-        },
+        move |_, _| check(deadline, HOOK_STEP),
     )
+}
+
+/// Called from the hook (Lua 5.4) or the interrupt (Luau).
+fn check(deadline: Instant, step: u64) -> mlua::Result<VmState> {
+    let work = WORK.fetch_add(step, Ordering::Relaxed) + step;
+    let over_work = work >= WORK_CAP;
+    if over_work || Instant::now() >= deadline {
+        let reason = if over_work { "work cap" } else { "time budget" };
+        if !SOFT_ONLY.load(Ordering::Relaxed) {
+            stop(reason);
+        }
+        STOPPED.store(1, Ordering::Relaxed);
+        return Err(Error::runtime(reason));
+    }
+    Ok(VmState::Continue)
+}
+
+/// The watchdog thread. It ends the run after the budget plus a grace period
+/// if the script is still in a place the hook cannot reach.
+fn start_watchdog() {
+    if SOFT_ONLY.load(Ordering::Relaxed) {
+        return;
+    }
+    let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(|| {
+        std::thread::sleep(BUDGET + GRACE);
+        stop("time budget (watchdog)");
+    });
 }
 
 fn text_of(error: &Error) -> String {
@@ -243,7 +302,11 @@ fn run(script: &[u8], input: &[u8]) -> (u8, Vec<u8>) {
 }
 
 fn main() {
+    if std::env::args().any(|a| a == "--soft-only") {
+        SOFT_ONLY.store(true, Ordering::Relaxed);
+    }
     let (script, input) = read_request();
+    start_watchdog();
     let (status, out) = run(&script, &input);
     reply(status, &out)
 }
