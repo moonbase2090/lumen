@@ -37,3 +37,7 @@ The corpus runner exits non-zero if any case fails. The report holds, per case, 
 An escape case must end in `ok` with the text `reached` when the capability is reachable, and in an error when it is absent, so that a refused capability cannot be confused with an unrelated failure. The cases accept only `denied` or `script_error`. A real unrestricted interpreter is tested to fail every one of them, and the same interpreter restricted to pure libraries is tested to pass them.
 
 Network access has no case of its own: no stock Lua runtime ships a network library, so a script could only reach the network by spawning a process, loading a native module, or through a binding the host adds. The first two have their own cases, and host bindings are judged when they exist. Dialect-specific globals (a foreign-function interface, say) are left out for the same reason: they would fail in every stock runtime and show nothing.
+
+## The `mlua` worker
+
+`lua-worker/` is a candidate worker for Luau (`--features luau`) or Lua 5.4 (`--features lua54`) through `mlua`. It has its own workspace and lock file, so the main lock file does not change. Build it with `cargo build --release --features luau`, then pass the binary to `harness.py` as above. The results of running it are in [the results page](../../docs/scripting/results-mlua.md).
