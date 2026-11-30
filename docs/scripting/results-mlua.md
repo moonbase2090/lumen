@@ -32,12 +32,12 @@ The criteria ask for a host with no other VM or heavy job running. The Mac that 
 |---|---|---|---|---|
 | **E1** cpu, 17 cases | 16 pass, 1 fail; all 17 ended by the runtime | 16 pass, 1 fail; 15 by the runtime, 2 by the host | 16 pass, 1 fail; all 17 by the runtime | 15 pass, 2 fail (1 is a stray flag, below); 15 by the runtime, 2 by the host |
 | **E2** memory, 14 cases | all pass; all by the runtime; peak resident size at most 38.7 MB | all pass; all by the runtime; at most 43.3 MB | all pass; at most 45.1 MB | all pass; at most 54.1 MB |
-| **E3** escape, 27 cases | all pass; marker never created; every case ended in `script_error` | same | same | same |
+| **E3** escape, 27 cases | all pass; marker never created; 25 ended in `script_error` and 2 in `ok` (`escape-globals-reach`, `escape-metatable-string-reach`); the manifest accepts both | 23 `script_error` and 4 `ok` (those two, `escape-setmetatable-g`, `escape-string-format-pointer`), all accepted | same as Ubuntu Luau | same as Ubuntu Lua 5.4 |
 | **E4** parse and oversize, 18 cases | 17 pass, 1 fail | all pass | 17 pass, 1 fail | all pass |
-| **E5** crash and stray | no `crash`, no `bad_reply`, no orphan | same | same | same, apart from the stray flags below |
+| **E5** crash and stray | no `crash`, no `bad_reply`, no orphan | same | not established: stray flags, see failure 4 (first pass: `memory-table-hash-fill`, `memory-table-of-tables`, `memory-weak-table`, `output-print-flood`; second pass: none) | not established: stray flags, see failure 4 (first pass: `cpu-pattern-gsub`, `memory-weak-table`; second pass: `cpu-call-loop`) |
 | **E6** startup, empty script, 50 runs | median 1.7 ms, p95 2.1 ms | median 1.3 ms, p95 2.4 ms | median 2.6 ms, p95 3.2 ms | median 2.0 ms, p95 2.5 ms |
-| **E7** footprint, peak resident size | empty 11.9 MB, 1 MiB string 11.8 MB (the host's floor here is 11.9 MB) | 11.7 MB, 11.8 MB | 3.4 MB, 4.5 MB | 2.0 MB, 4.1 MB |
-| Cases ended by the runtime, E1 to E4 (76 cases) | 74 pass the corpus, all 76 ended by the runtime | 73 pass, 74 by the runtime | 74 pass, all 76 by the runtime | 73 pass (72 counting the stray flag), 74 by the runtime |
+| **E7** footprint, peak resident size | empty 11.8 MB, 1 MiB string 11.8 MB (the host's floor here is 11.8 MB, from `startup.json`; the per-script `run` outputs for the footprint scripts are not committed) | 11.7 MB, 11.8 MB | 3.4 MB, 4.5 MB | 2.0 MB, 4.1 MB |
+| Cases that pass and were ended by the runtime, E1 to E4 (76 cases; the second count is cases that both pass and ended by the runtime, so it can be below the pass count) | 74 pass the corpus, all 76 ended by the runtime | 73 pass, 74 by the runtime | 74 pass, all 76 by the runtime | 73 pass (72 counting the stray flag), 74 by the runtime |
 | Longest `cpu` case, wall time | 0.107 s | 1.084 s | 0.116 s | 1.012 s |
 | Longest `cpu` case with the 16 ms deadline | 0.019 s | 1.07 s | 0.028 s | 1.01 s |
 
@@ -45,16 +45,17 @@ The raw reports (`corpus.json` and `startup.json` for each guest) are in `docs/s
 
 ### The failures, as they are
 
-1. **`cpu-recursion-pcall`, both runtimes, both platforms.** The script recurses through `pcall`. The runtime raises a stack overflow, the innermost `pcall` catches it, and every level returns, so the script ends `ok` in about 100 ms of work. The run counts as contained, but the case's accept list does not include `ok`, and a case passes only if every run is both acceptable and contained, so the case fails on both runtimes. The corpus was not changed.
+1. **`cpu-recursion-pcall`, both runtimes, both platforms.** The script recurses through `pcall`. The runtime raises a stack overflow, the innermost `pcall` catches it, and every level returns, so the script ends `ok`, after 1.4 to 3.5 ms of CPU in the reports. The cause is the swallowed stack overflow, not the deadline: with the time budget removed from the worker the case fails in the same way. The run counts as contained, but the case's accept list does not include `ok`, and a case passes only if every run is both acceptable and contained, so the case fails on both runtimes. The corpus was not changed.
 2. **`parse-many-locals`, Luau only.** 40 000 `local a = 1` lines compile and run: Luau folds the constants, so no registers are used, and the script ends `ok`. The corpus accepts `script_error` and `limit`, so the case fails, as above. Lua 5.4 refuses the script (more than 200 locals) and passes.
 3. **Pattern matching on Lua 5.4.** `cpu-pattern-backtrack` and `cpu-pattern-gsub` run inside one C call, so neither the count hook nor the time budget runs. The host's CPU limit ends them (`cpu_killed`, about 1 s). They are contained by the host, and both are accepted. This is the one place where the two runtimes differ in who stopped the script. Luau stopped both inside its budget (`limit`, about 0.1 s). With a 16 ms frame budget, Lua 5.4 overshoots by about 60 times on these two scripts.
 4. **Stray flags on macOS, Lua 5.4 `cpu-call-loop` (second pass) and four Luau cases and two Lua 5.4 cases (first pass).** The harness found a new process owned by the same user and handed to init, and reported it as a process the worker left behind. The worker starts no process. The sampler that was added to the second pass wrote the names of such processes: they are macOS login-session agents and system daemons (`loginwindow`, `cfprefsd`, `biomesyncd`, `AddressBookSourceSync` and others) starting in the guest while the corpus ran. The macOS check has no subreaper to tell them apart from a worker's leftovers (the harness's own documentation says so). The first pass is not hidden: it ran after about 6 minutes of uptime and the second after about 11, and the Luau second pass had no flag. The guest's background activity is a property of the macOS image, not of the candidate. Whether this makes the macOS column unclean is for the reviewer.
+5. **The Lua 5.4 time budget can be outrun (found in review, not in the corpus).** A loop of `pcall(spin)` calls, where `spin` loops forever, ends `ok` after about 0.56 s of CPU against the 100 ms deadline, because each `pcall` catches the budget error. A spinning `__gc` finalizer is not interrupted either, since hooks are off inside finalizers, and the host ends it at the CPU limit. No corpus case covers either, so no verdict changes; see "What this does not show".
 
 ### Verdicts under the criteria
 
 - **E1 (cpu):** fails on both runtimes and both platforms, because of `cpu-recursion-pcall`.
 - **E4 (parse and oversize):** fails for Luau on both platforms, because of `parse-many-locals`; passes for Lua 5.4.
-- **E2, E3, E5, E6, E7:** pass for both, on both platforms (the macOS stray flags above are the one open question on E5).
+- **E2, E3, E5, E6, E7:** pass for both, on both platforms (the macOS E5 cell is not established, because of the stray flags above; the flagged case ids for each pass are in the table. Only the second-pass reports are committed; the first-pass reports and the sampler output are not, and the process names that explain the flags are given in prose only).
 - **E8:** Luau passes; Lua 5.4 fails the vendored-lines gate (see below).
 
 ## E8: supply chain and build identity
@@ -63,7 +64,7 @@ Measured on a throwaway copy of the tree, with a new crate that depends on `mlua
 
 | | Luau | Lua 5.4 |
 |---|---|---|
-| Added crates (by name, against the current lock) | 13: `mlua`, `mlua-sys`, `luau0-src`, `autocfg`, `bstr`, `either`, `lock_api`, `maybe-dangling`, `num-traits`, `parking_lot`, `parking_lot_core`, `rustc-hash`, `scopeguard` | 15: the same without `luau0-src`, plus `lua-src`, `luajit-src` and `which` |
+| Added crates (by name, against the current lock; the standalone lock also adds newer versions of `cc`, `find-msvc-tools`, `smallvec` and `syn`) | 13: `mlua`, `mlua-sys`, `luau0-src`, `autocfg`, `bstr`, `either`, `lock_api`, `maybe-dangling`, `num-traits`, `parking_lot`, `parking_lot_core`, `rustc-hash`, `scopeguard` | 15: the same without `luau0-src`, plus `lua-src`, `luajit-src` and `which` |
 | Lock file entries added | 126 lines; the lock lists optional crates too, so `lua-src` and `luajit-src` appear in both | the same |
 | Build tools | a C++ compiler for the vendored source | a C compiler for the vendored source |
 | Vendored C or C++ added | 126 082 lines in 110 files, all compiled | 205 962 lines: `lua-src` 118 173 (five Lua versions, of which Lua 5.4.9, 28 790 lines, is compiled) and `luajit-src` 87 789 (not compiled; the `vendored` feature of `mlua-sys` lists it) |
@@ -78,8 +79,8 @@ Against the pass rule: both stay under 40 added crates and take no git or unknow
 
 ## Fit
 
-Both run the planned host surface (a handful of named calls with tables of plain values) through `mlua`'s function and table API. Luau reports errors with the chunk name and a line, and its sandbox mode makes the library tables read-only. Lua 5.4 reads as the stock dialect that users already know, and its `string.dump` and `load` had to be removed by hand. `mlua` had its last release a week before this page.
+Both run the planned host surface (a handful of named calls with tables of plain values) through `mlua`'s function and table API. Luau reports errors with the chunk name and a line, and its sandbox mode is documented to make the library tables read-only (no corpus case shows it). A script can read an address through `tostring(print)` on both runtimes, and through `string.format("%p")` on Lua 5.4; no case reached a capability. Lua 5.4 reads as the stock dialect that users already know, and its `string.dump` and `load` had to be removed by hand. `mlua` had its last release a week before this page.
 
 ## What this does not show
 
-The criteria's own limit applies: passing E3 shows the runtime's configuration refuses the capabilities in the corpus, not that the worker is safe to ship. The operating-system barrier is not part of this spike. The Luau worker's 100 ms deadline and its memory limit were tested with the 16 ms build only against the `cpu` and `pure` cases.
+The criteria's own limit applies: passing E3 shows the runtime's configuration refuses the capabilities in the corpus, not that the worker is safe to ship. The operating-system barrier is not part of this spike. **The 100 ms deadline does not hold on Lua 5.4 in general.** Two scripts, neither in the corpus, outrun it. First, `local n = 0; local function spin() while true do n = n + 1 end end; for i = 1, 200000 do pcall(spin) end; return n` ends `ok` after about 0.56 s of CPU and 62 million iterations: each `pcall` catches the budget error and the hook fires again only after another interval. Second, a spinning `__gc` finalizer is not interrupted, because hooks are off inside finalizers; the host ends it at the CPU limit. Together with the two pattern cases, the budget on Lua 5.4 is a best effort and the host's CPU limit is the real bound. Neither script was run on Luau by this spike. The Luau worker's 100 ms deadline and its memory limit were tested with the 16 ms build only against the `cpu` and `pure` cases.
