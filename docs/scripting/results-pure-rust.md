@@ -5,7 +5,7 @@ This page triages four pure-Rust Lua implementations in the same harness as [the
 ## Summary
 
 - All four candidates were built as workers in one new crate, `scripts/scripting/rust-lua-worker`, one Cargo feature each, and run through the S0 corpus (84 cases) and the limits corpus (23 cases) in a fresh Ubuntu virtual machine each.
-- **`lunita` was taken to a prototype** because it was the only one that failed a single S0 case and passed every limits case, none of them ended by the host, (`cpu-recursion-pcall`, the case the two `mlua` runtimes also fail), with the caveats in the tables (two of its limits cases were accepted errors, and no finalizer was exercised on any candidate). It was then run on macOS too.
+- **`lunita` was taken to a prototype** because it was the only one that failed a single S0 case and passed every limits case, none of them ended by the host, (`cpu-recursion-pcall`, the case the two `mlua` runtimes also fail), with the caveats in the tables (two of its limits cases ended in accepted errors, and the three finalizer cases that ended `ok` on every candidate did not exercise a stop). It was then run on macOS too.
 - `piccolo` has no memory limit and a core library with holes. `luars` aborts the worker on large allocations and, through its public interface, did not enforce its own time and instruction limits. `omnilua` aborts the worker on one memory case and lets two spin patterns past its instruction budget when the watchdog is off.
 - With a 16 ms per-frame budget, the longest `lunita` run was 18 ms on Ubuntu and 31 ms on macOS.
 - Added to the lock file, `lunita` brings 4 crates and no C or C++ at all.
@@ -45,7 +45,7 @@ All four also run under the worker's watchdog thread (the budget plus 50 ms), th
 | S0 cases that pass and were ended by the host (an accepted `memory_killed`) | 0 | 1 (`memory-string-doubling`) | 2 (`memory-closure-chain`, `memory-coroutines`) | 1 (`memory-coroutines`) |
 | Limits corpus, watchdog on (23 cases) | 23 pass | 22 pass | 20 pass | 22 pass |
 | of the passes: accepted errors because a function the script needs is missing, so the stop path was not exercised | 2 (`coroutine-spin`, `coroutine-pcall-spin`) | 7 (`xpcall-handler-spin`, `coroutine-spin`, `coroutine-pcall-spin`, `c-call-pattern-backtrack`, `c-call-pattern-gsub`, `c-call-gsub-callback-spin`, `c-call-sort-comparator-spin`) | 0 | 0 |
-| passes that ended `ok` on a finalizer case, where no finalizer ran through the stop path (`gc-spin-at-close`, `gc-alloc-in-finalizer`, `gc-error-in-finalizer`) | 3 | 3 | 3 | 3 |
+| finalizer cases that ended `ok` (`gc-spin-at-close`, `gc-alloc-in-finalizer`, `gc-error-in-finalizer`): they did not exercise a stop, and the report does not show whether a finalizer ran | 3 | 3 | 3 | 3 |
 | Limits failures | none | `memory-concat-doubling` (ended by the host's memory limit) | `memory-string-rep`, `memory-concat-doubling`, `memory-error-swallowed` (crash) | `xpcall-handler-spin` (error in the handler) |
 | Limits corpus, watchdog off: cases passing | 23 | 22 | 4 (16 cases ended by the host's CPU limit and 3 crashed) | 19 (`xpcall-handler-spin` fails as with the watchdog on, and 3 cases are ended by the host's CPU limit) |
 | Limits corpus at 16 ms: longest run | 0.018 s | 0.080 s | 0.36 s | 0.078 s |
@@ -67,7 +67,7 @@ The stepping design does what the limits page needed a watchdog for: a `pcall` l
 
 ### `piccolo`
 
-No memory limit exists in the library. The host's check between steps works for slow growth, and `memory-concat-doubling` and `memory-string-doubling` are ended by the host's memory limit (`memory_killed`), because one step can allocate past 32 MiB. Two S0 cases crash the worker. Seven of the 23 limits cases ended in a script error with "expected function, found nil" or the like, so they could not test their hazard (`xpcall-handler-spin`, `coroutine-spin`, `coroutine-pcall-spin`, the two pattern cases, the `gsub` callback and the `table.sort` comparator): `xpcall`, `coroutine.wrap` and pieces of the `string` and `table` libraries are missing. Its 22 of 23 includes those seven accepted errors, so the stop path was exercised on 15 cases, and it failed one of them. Its README says it is an experimental VM with frequent breaking changes.
+No memory limit exists in the library. The host's check between steps works for slow growth, and `memory-concat-doubling` and `memory-string-doubling` are ended by the host's memory limit (`memory_killed`), because one step can allocate past 32 MiB. Two S0 cases crash the worker. Seven of the 23 limits cases ended in a script error with "expected function, found nil" or the like, so they could not test their hazard (`xpcall-handler-spin`, `coroutine-spin`, `coroutine-pcall-spin`, the two pattern cases, the `gsub` callback and the `table.sort` comparator): `xpcall`, `coroutine.wrap` and pieces of the `string` and `table` libraries are missing. The 23 limits cases ended as follows in the raw report: 11 `limit` replies, 8 `script_error` (the seven above and `memory-string-rep`, an accepted memory error), 3 `ok` (the three finalizer cases) and 1 host memory kill (`memory-concat-doubling`), which is the case it failed. The report does not say which of the 11 `limit` replies came from the library's stepping and which from the worker's own checks. Its README says it is an experimental VM with frequent breaking changes.
 
 ### `luars`
 
@@ -113,7 +113,7 @@ The worker's budget is the argument `--budget-ms N` (the protocol has no field f
 
 - **No runtime is chosen.** `lunita` is the prototype because of what these runs showed; the decision record applies the rule, including cost and fit.
 - **The other three were run with a worker written for this spike.** A different use of their interfaces could change a result, in particular `luars`'s limits (if there is a public way to install them that this spike did not find) and `piccolo`'s missing library functions (a host can add them).
-- **Missing library functions hide hazards.** Seven `piccolo` and two `lunita` limits cases could not test what they were written for, and the three finalizer cases ended `ok` on all four candidates: no finalizer ran through any stop path. The tables say which.
+- **Missing library functions hide hazards.** Seven `piccolo` and two `lunita` limits cases could not test what they were written for, and the three finalizer cases (`gc-spin-at-close`, `gc-alloc-in-finalizer`, `gc-error-in-finalizer`) ended `ok` on all four candidates, which means they did not exercise a stop; it does not show whether a finalizer ran. The fourth finalizer case, `gc-spin-in-run`, ended `limit` on all four. The tables say which.
 - **The macOS runs cover `lunita` only.** The other three were run on Ubuntu only.
 - **No fuzzing, no load, no stray check on macOS.** The virtual machines were otherwise idle, but the host Mac was shared with other jobs while they ran.
 - **The cause of the crashes is read from the allocator message and the signal, not traced through each library.**
