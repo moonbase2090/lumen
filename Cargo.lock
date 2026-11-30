@@ -186,6 +186,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bright-elements"
+version = "0.1.0-preview.1"
+dependencies = [
+ "lunatui-core",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1071,6 +1078,14 @@ dependencies = [
 [[package]]
 name = "lumen-track0"
 version = "0.1.0-preview.1"
+
+[[package]]
+name = "lunatui-core"
+version = "0.1.48"
+source = "git+https://github.com/moonbase2090/lunatui?rev=e2fadaf9990673ce0ca51915003178d2a37e49e1#e2fadaf9990673ce0ca51915003178d2a37e49e1"
+dependencies = [
+ "unicode-segmentation",
+]
 
 [[package]]
 name = "memchr"

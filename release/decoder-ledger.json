@@ -1,7 +1,7 @@
 {
  "revision": "records-1",
- "decoder_build": "aced4bd9af708f5d11d691476354c82cfcae92a582a575a350a165905d0668b5",
- "image_path_build": "61d4c39a40cb6c66d7a212386682b4e16d97384667f78a7be71850f638aa51f9",
+ "decoder_build": "a40fd9f80e48e59ea26d524f59d3465e8aa9bf36777f3cf9babc1f0768781b65",
+ "image_path_build": "1ef10c04a993597921268221053108a11aeae3551ddf26bef7c52db4b79d1f53",
  "formats": [
   {
    "name": "png",
