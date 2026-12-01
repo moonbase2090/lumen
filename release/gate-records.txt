@@ -14,5 +14,5 @@
 # There is no windows line on purpose: images are not supported on Windows in
 # v0, because the Windows console cannot carry the binary image frames, so a
 # Windows build stays locked and shows the alt text (see spec/v0/platforms.md).
-linux a40fd9f80e48e59ea26d524f59d3465e8aa9bf36777f3cf9babc1f0768781b65 1ef10c04a993597921268221053108a11aeae3551ddf26bef7c52db4b79d1f53 pass pass
-macos a40fd9f80e48e59ea26d524f59d3465e8aa9bf36777f3cf9babc1f0768781b65 1ef10c04a993597921268221053108a11aeae3551ddf26bef7c52db4b79d1f53 pass pass
+linux e22aac2705822c561ac61e9fbc8d4cb59b05ab7acadf42150b284263bd7403db 345fa0701b605b87af97704619e4898d10559486c3f8719c52eb9c29e57c7bf1 pass pass
+macos e22aac2705822c561ac61e9fbc8d4cb59b05ab7acadf42150b284263bd7403db 345fa0701b605b87af97704619e4898d10559486c3f8719c52eb9c29e57c7bf1 pass pass

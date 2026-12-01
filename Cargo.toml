@@ -14,6 +14,7 @@ publish = false
 prismattyc-core = { git = "https://github.com/moonbase2090/Prismattyc", rev = "641103cb41fb7ccdaf18653012ac8a8bada7d397" }
 prismattyc-emulator = { git = "https://github.com/moonbase2090/Prismattyc", rev = "641103cb41fb7ccdaf18653012ac8a8bada7d397" }
 prismattyc-render = { git = "https://github.com/moonbase2090/Prismattyc", rev = "641103cb41fb7ccdaf18653012ac8a8bada7d397" }
+graphite-core = { git = "https://github.com/moonbase2090/graphite", rev = "546e63aa26dd3bf52bac07628dc9629c20140f93" }
 lunatui-core = { git = "https://github.com/moonbase2090/lunatui", rev = "e2fadaf9990673ce0ca51915003178d2a37e49e1" }
 
 [workspace.lints.rust]

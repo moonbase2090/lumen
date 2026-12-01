@@ -4,6 +4,9 @@
 [cargo-vet]
 version = "0.10"
 
+[policy.graphite-core]
+audit-as-crates-io = true
+
 [policy.lumen-term]
 audit-as-crates-io = true
 
@@ -303,6 +306,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.getrandom]]
 version = "0.4.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.graphite-core]]
+version = "0.1.8@git:546e63aa26dd3bf52bac07628dc9629c20140f93"
 criteria = "safe-to-deploy"
 
 [[exemptions.hashbrown]]

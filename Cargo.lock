@@ -189,6 +189,7 @@ dependencies = [
 name = "bright-elements"
 version = "0.1.0-preview.1"
 dependencies = [
+ "graphite-core",
  "lunatui-core",
 ]
 
@@ -670,6 +671,14 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi 6.0.0",
+]
+
+[[package]]
+name = "graphite-core"
+version = "0.1.8"
+source = "git+https://github.com/moonbase2090/graphite?rev=546e63aa26dd3bf52bac07628dc9629c20140f93#546e63aa26dd3bf52bac07628dc9629c20140f93"
+dependencies = [
+ "unicode-segmentation",
 ]
 
 [[package]]

@@ -63,9 +63,25 @@ One crate from the Lunatui repository is pinned: `lunatui-core` 0.1.48 at `e2fad
 
 The `lunatui-core` source was read at the pinned commit. Nothing in the repository calls into it yet, so none of this code runs in a Bright binary.
 
+## The Graphite core crate
+
+One crate from the Graphite repository is pinned: `graphite-core` 0.1.8 at `546e63aa26dd3bf52bac07628dc9629c20140f93`, a commit on that repository's default branch (the release commit of 0.1.8). It is the root package of that repository, taken with its default features only. Like `lunatui-core`, it is declared only by `bright-elements`, so the terminal, the decoder, the holder and the sealed layers do not link it.
+
+| Item | What was found |
+|---|---|
+| Source | `Cargo.toml` names the 40-character commit; `Cargo.lock` records the same commit; `deny.toml` allows the repository as a git source; `cargo vet` carries an exemption for exactly that version and commit. |
+| License | `MIT` in the manifest and the repository `LICENSE`. On the allow list. |
+| Registry dependencies | `unicode-segmentation` (requirement `1.13.3`), which the lock already carries at 1.13.3. The optional `toml` (the `serde` feature) is not enabled, so it is not in the lock. No registry package is added. |
+| Build script, proc macro | None. |
+| `std::fs`, `std::net`, `std::process`, `std::env`, `extern "C"` | None in the crate's source (24 files). |
+| Unsafe code | None: the word `unsafe` does not appear in the source. The crate does not carry `#![forbid(unsafe_code)]`, so a later revision could add it; a bump of the pin is a change to this table. |
+| What was read | The file list and the crate root, and the search above. The 24 source files (about 5,900 lines of design-token types, colour maths and layout helpers) were not read line by line. |
+
+Nothing in the repository calls into it yet.
+
 ## What this does not claim
 
-- That the 252 exempted dependencies are audited. They are not.
+- That the exempted dependencies are audited (`cargo vet` reports 277 exemptions at the time of writing; the number moves with the lock). They are not.
 - That any unsafe code in the report is sound. The report counts.
 - That the `portable-pty` sites are reviewed beyond their call names, or that the `zune-jpeg`, `png`, `image-webp` and RustCrypto code has been reviewed by us: the decoder's protection against bugs in them is the process sandbox and the fuzz campaign (`decoder-fuzz-campaign.md`), not an audit.
 
