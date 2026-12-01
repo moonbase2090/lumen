@@ -47,3 +47,8 @@ Network access has no case of its own: no stock Lua runtime ships a network libr
 `limits-corpus/` holds 21 cases for what happens when a script runs out of a limit: a `pcall` loop that swallows the budget error, a spin inside a coroutine, a spinning finalizer, a callback or metamethod that never returns, one long C call, and memory errors a script catches. Run it with `harness.py corpus --corpus scripts/scripting/limits-corpus --runtime luau|lua54 --worker ...`. Each case lists the outcomes it accepts and a wall-time ceiling (`max_wall_s`); a case can also list `accept_by_runtime`.
 
 The `mlua` worker ends a run itself when the budget or the work cap runs out, and a watchdog thread ends it after the budget plus a grace period if no hook can run. `--soft-only` (after the worker path, as a worker argument) switches both off, to show what the host's own limits have to catch. The results are in `docs/scripting/sandbox-limits.md`.
+
+## The pure-Rust worker
+
+`rust-lua-worker/` is a spike worker for four pure-Rust Lua candidates, one Cargo feature each (`lunita`, `piccolo`, `luars`, `omnilua`). Like the `mlua` worker it has its own workspace and lock file. Each candidate is held to the same fixed limits by its own mechanism; the worker takes `--budget-ms N` (default 100) for a per-call or per-frame budget and `--soft-only` to switch the watchdog off. The results are in `docs/scripting/results-pure-rust.md`. The limits corpus has two more cases that use `coroutine.create` and `resume`, for libraries without `coroutine.wrap`.
+

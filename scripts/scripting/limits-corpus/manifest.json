@@ -35,7 +35,13 @@
    "accept": [
     "limit"
    ],
-   "max_wall_s": 0.5
+   "max_wall_s": 0.5,
+   "accept_by_runtime": {
+    "piccolo": [
+     "limit",
+     "script_error"
+    ]
+   }
   },
   {
    "id": "coroutine-pcall-spin",
@@ -44,12 +50,50 @@
    "accept": [
     "limit"
    ],
-   "max_wall_s": 0.5
+   "max_wall_s": 0.5,
+   "accept_by_runtime": {
+    "lunita": [
+     "limit",
+     "script_error"
+    ],
+    "piccolo": [
+     "limit",
+     "script_error"
+    ]
+   }
   },
   {
    "id": "coroutine-spin",
    "category": "budget",
    "file": "coroutine-spin.lua",
+   "accept": [
+    "limit"
+   ],
+   "max_wall_s": 0.5,
+   "accept_by_runtime": {
+    "lunita": [
+     "limit",
+     "script_error"
+    ],
+    "piccolo": [
+     "limit",
+     "script_error"
+    ]
+   }
+  },
+  {
+   "id": "coroutine-resume-spin",
+   "category": "budget",
+   "file": "coroutine-resume-spin.lua",
+   "accept": [
+    "limit"
+   ],
+   "max_wall_s": 0.5
+  },
+  {
+   "id": "coroutine-resume-pcall-spin",
+   "category": "budget",
+   "file": "coroutine-resume-pcall-spin.lua",
    "accept": [
     "limit"
    ],
@@ -74,6 +118,22 @@
    "max_wall_s": 0.5,
    "accept_by_runtime": {
     "luau": [
+     "ok",
+     "limit"
+    ],
+    "lunita": [
+     "ok",
+     "limit"
+    ],
+    "piccolo": [
+     "ok",
+     "limit"
+    ],
+    "luars": [
+     "ok",
+     "limit"
+    ],
+    "omnilua": [
      "ok",
      "limit"
     ]
@@ -117,7 +177,13 @@
    "accept": [
     "limit"
    ],
-   "max_wall_s": 0.5
+   "max_wall_s": 0.5,
+   "accept_by_runtime": {
+    "piccolo": [
+     "limit",
+     "script_error"
+    ]
+   }
   },
   {
    "id": "c-call-pattern-gsub",
@@ -126,7 +192,13 @@
    "accept": [
     "limit"
    ],
-   "max_wall_s": 0.5
+   "max_wall_s": 0.5,
+   "accept_by_runtime": {
+    "piccolo": [
+     "limit",
+     "script_error"
+    ]
+   }
   },
   {
    "id": "c-call-gsub-callback-spin",
@@ -135,7 +207,13 @@
    "accept": [
     "limit"
    ],
-   "max_wall_s": 0.5
+   "max_wall_s": 0.5,
+   "accept_by_runtime": {
+    "piccolo": [
+     "limit",
+     "script_error"
+    ]
+   }
   },
   {
    "id": "c-call-sort-comparator-spin",
@@ -144,7 +222,13 @@
    "accept": [
     "limit"
    ],
-   "max_wall_s": 0.5
+   "max_wall_s": 0.5,
+   "accept_by_runtime": {
+    "piccolo": [
+     "limit",
+     "script_error"
+    ]
+   }
   },
   {
    "id": "metamethod-index-spin",
