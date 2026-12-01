@@ -194,7 +194,7 @@ pub fn rect_px(renderer: &Renderer, r: &Rect) -> (u32, u32, u32, u32) {
         (r.x * cw).min(drawn)
     };
     let end = r.x + r.w;
-    // The gutter ends at its divider, short of the padding.
+    // The gutter ends at its right edge, short of the padding.
     let right = if end > GUTTER {
         content + (end - GUTTER) * cw
     } else {

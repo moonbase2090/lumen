@@ -561,10 +561,10 @@ fn the_builtin_margin_is_the_canvas_with_a_divider() {
 }
 
 /// In each built-in look the gutter and the header strip are drawn in the
-/// grid's background, with the divider only on the gutter's right edge.
+/// grid's background, with no line on the gutter's right edge.
 #[cfg(unix)]
 #[test]
-fn the_margin_is_drawn_in_the_grid_background_with_a_divider()
+fn the_margin_is_drawn_in_the_grid_background_with_no_line()
 -> Result<(), Box<dyn std::error::Error>> {
     use lumen_term::design::ThemeChoice;
     use lumen_term::{App, HEADER_ROWS, Passthrough};
@@ -594,8 +594,11 @@ fn the_margin_is_drawn_in_the_grid_background_with_a_divider()
             grid,
             "{b:?} gutter edge"
         );
-        // The divider: right of the gutter only.
-        assert_eq!(at(gutter_right - 1, f.height / 2)?, p.divider, "{b:?}");
+        // No line on the gutter's right edge: the last gutter column is the
+        // margin's colour at every row below the header.
+        for y in header_bottom..f.height {
+            assert_eq!(at(gutter_right - 1, y)?, grid, "{b:?} no line at row {y}");
+        }
         assert_eq!(at(gutter_right, f.height / 2)?, grid, "{b:?} content edge");
         // The header strip carries no title and no line under it: it is the
         // margin's colour across the whole window, down to its last row.
