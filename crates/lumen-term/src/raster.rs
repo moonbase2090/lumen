@@ -55,7 +55,7 @@ const SUBPIXELS: usize = 64;
 const SUBPIXELS_F: f32 = 64.0;
 /// Pixel size of the face at scale 1.
 pub const BASE_PX: f32 = 14.0;
-/// Pixels of padding, at scale 1, between the gutter's divider and the text
+/// Pixels of padding, at scale 1, between the gutter and the text
 /// column. It is scaled with the render scale, so it follows zoom and DPI.
 pub const GUTTER_PAD_PX: u32 = 6;
 /// Cells of width the gutter is drawn in while it can hold nothing: on a layer
@@ -524,7 +524,7 @@ impl Renderer {
         &self.fonts
     }
 
-    /// Pixels between the gutter's divider and the text column: the space the
+    /// Pixels between the gutter and the text column: the space the
     /// window is wider than its cells by.
     #[must_use]
     pub fn gutter_pad(&self) -> u32 {
@@ -543,7 +543,7 @@ impl Renderer {
         self.gutter_full
     }
 
-    /// The gutter's width in pixels, up to and including its divider.
+    /// The gutter's width in pixels, the space left of the text column's padding.
     #[must_use]
     pub fn gutter_width(&self) -> u32 {
         let cells = if self.gutter_full {
@@ -2285,9 +2285,9 @@ impl Renderer {
 
     /// The pixel box `(x, y, w, h)` of a layout rectangle. What lies right of
     /// the gutter is moved right by the gutter padding, so the text column
-    /// starts clear of the divider; the header runs on to the window's edge.
+    /// starts clear of the gutter; the header runs on to the window's edge.
     fn rect_px(&self, r: &Rect) -> (u32, u32, u32, u32) {
-        // The gutter's right edge is its divider; past it comes the padding.
+        // Past the gutter's right edge comes the padding.
         let edge = |col: u32| {
             if col > GUTTER_COLUMNS {
                 self.col_px(col)
@@ -2307,12 +2307,11 @@ impl Renderer {
 
     /// Paint the margin where `frame` is larger than the `drawn` part of it
     /// (width, height): the header strip right of `drawn.0`, and the gutter
-    /// and its divider below `drawn.1`. A window is rarely a whole number of
-    /// cells, so the margin runs on to the window's edges. Only the
-    /// terminal's colours are used.
+    /// below `drawn.1`. A window is rarely a whole number of cells, so the
+    /// margin runs on to the window's edges. Only the terminal's colours are
+    /// used.
     pub fn extend_margin(&self, frame: &mut Frame, (drawn_w, drawn_h): (u32, u32)) {
         let t = &self.theme;
-        let line = self.scale;
         let band = (self.cell_h * HEADER_ROWS).min(frame.height);
         let wide = frame.width.saturating_sub(drawn_w);
         if wide > 0 {
@@ -2323,9 +2322,6 @@ impl Renderer {
         let tall = frame.height.saturating_sub(from);
         if tall > 0 {
             frame.fill(0, from, gutter, tall, t.margin);
-            if gutter >= line {
-                frame.fill(gutter - line, from, line, tall, t.divider);
-            }
         }
     }
 
@@ -2742,23 +2738,13 @@ impl Renderer {
             let (mx, my, mw, mh) = px(m);
             frame.fill(mx, my, mw, mh, t.margin);
         }
-        // The divider: one line on the gutter's right edge, below the header.
-        // The header strip has no line under it, so nothing crosses the gutter.
-        let line = self.scale;
+        // The gutter has no line on its right edge: it meets the text column in
+        // the margin's own colour. The header strip runs the whole width of the
+        // window, past the last column.
         let [gutter, header] = &lay.margin;
-        let (gx, gy, gw, gh) = px(gutter);
+        let (_, gy, _, gh) = px(gutter);
         let (_, hy, _, hh) = px(header);
-        // The header runs the whole width of the window, past the last column.
         frame.fill(0, hy, frame.width, hh, t.margin);
-        if gw >= line {
-            frame.fill(
-                gx + gw - line,
-                hy + hh,
-                line,
-                gh.saturating_sub(hh),
-                t.divider,
-            );
-        }
         // Below the last row: the gutter runs on to the bottom of the frame.
         let full_width = frame.width;
         self.extend_margin(&mut frame, (full_width, gy + gh));
@@ -2779,11 +2765,11 @@ impl Renderer {
     }
 
     /// Whether pixel `(x, y)` is on the typed-line mark of the row whose top is
-    /// pixel `top`: the gutter, short of its divider, on that row.
+    /// pixel `top`: the gutter, on that row.
     #[must_use]
     pub fn on_typed_mark(&self, top: u32, (x, y): (u32, u32)) -> bool {
         let gutter = self.gutter_width();
-        x < gutter.saturating_sub(self.scale) && y >= top && y < top + self.cell_h
+        x < gutter && y >= top && y < top + self.cell_h
     }
 
     /// Paint what the mark on the row whose top is pixel `row_top` means, in a

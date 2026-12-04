@@ -1242,14 +1242,17 @@ fn the_gutter_is_full_width_only_where_it_can_hold_marks() {
     let (cw, ch) = cell();
     // A row of the block area above any typed line: no mark is drawn on it.
     let y = ch * 3 + ch / 2;
-    let divider_at = |app: &App| {
+    // Whether the gutter, `cells` wide, is one colour to its last column and
+    // the column right of it is the margin's colour too: no line on its edge,
+    // and no ink in what the gutter holds on this row.
+    let plain_gutter = |app: &App, cells: u32| {
         let view = app.view();
         let gutter = view.pixel(1, y);
-        (1..cw * 6).find(|&x| view.pixel(x, y) != gutter)
+        (1..cells * cw + 6).all(|x| view.pixel(x, y) == gutter)
     };
     if let Some(mut app) = start("sealed-input-gutter-full") {
         assert!(until(&mut app, |a| a.input_mode() == Mode::Editing));
-        assert_eq!(divider_at(&app), Some(4 * cw - 1), "sealed: full gutter");
+        assert!(plain_gutter(&app, 4), "sealed: full gutter, no line");
         // 800 pixels less the full gutter, its 6 pixel padding and the 12
         // pixel right inset leave 97 cells, 93 of them right of the gutter.
         assert_eq!(app.session().document().columns(), 93);
@@ -1257,7 +1260,7 @@ fn the_gutter_is_full_width_only_where_it_can_hold_marks() {
     if let Some(mut app) = start_with("sealed-input-gutter-empty", "", 0) {
         assert!(matches!(app.session().seal_status(), Status::GridOnly(_)));
         assert!(until(&mut app, |a| a.input_mode() == Mode::Editing));
-        assert_eq!(divider_at(&app), Some(2 * cw - 1), "no keys: narrow gutter");
+        assert!(plain_gutter(&app, 2), "no keys: narrow gutter, no line");
         // The narrow gutter gives the program two more columns.
         assert_eq!(app.session().document().columns(), 95);
     }
@@ -1272,10 +1275,13 @@ fn a_layer_that_loses_its_keys_narrows_the_gutter_and_tells_the_program() {
     };
     let (cw, ch) = cell();
     let y = ch * 3 + ch / 2;
-    let divider_at = |app: &App| {
+    // Whether the gutter, `cells` wide, is one colour to its last column and
+    // the column right of it is the margin's colour too: no line on its edge,
+    // and no ink in what the gutter holds on this row.
+    let plain_gutter = |app: &App, cells: u32| {
         let view = app.view();
         let gutter = view.pixel(1, y);
-        (1..cw * 6).find(|&x| view.pixel(x, y) != gutter)
+        (1..cells * cw + 6).all(|x| view.pixel(x, y) == gutter)
     };
     // The width the program reads from its terminal, printed after a marker
     // the echoed command line does not hold.
@@ -1294,7 +1300,7 @@ fn a_layer_that_loses_its_keys_narrows_the_gutter_and_tells_the_program() {
         grid_text(&app)
     );
     assert_eq!(told(&app), [93], "sealed: the program has 93 columns");
-    assert_eq!(divider_at(&app), Some(4 * cw - 1), "sealed: full gutter");
+    assert!(plain_gutter(&app, 4), "sealed: full gutter, no line");
     // The shell replaces itself; the next Enter finds it and the keys go.
     line(&mut app, "exec env PS1='sh''-ready> ' /bin/sh");
     assert!(
@@ -1308,7 +1314,7 @@ fn a_layer_that_loses_its_keys_narrows_the_gutter_and_tells_the_program() {
         "{:?}",
         app.session().seal_status()
     );
-    assert_eq!(divider_at(&app), Some(2 * cw - 1), "no keys: narrow gutter");
+    assert!(plain_gutter(&app, 2), "no keys: narrow gutter, no line");
     assert_eq!(app.session().document().columns(), 95);
     line(&mut app, "echo co''ls=$(stty size)");
     assert!(

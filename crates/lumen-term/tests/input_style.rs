@@ -162,7 +162,7 @@ fn turned_back_on_the_box_takes_the_keys_at_the_next_prompt() {
 
 /// The pixel rows of the gutter that carry ink: the rows a gutter mark is on.
 /// The gutter's own colour on each row is read at its left edge, which no mark
-/// reaches; the divider at its right edge is left out.
+/// reaches.
 fn gutter_ink_rows(frame: &lumen_term::Frame, cell_w: u32) -> Vec<u32> {
     let inside = 2 * cell_w - 2;
     (0..frame.height)

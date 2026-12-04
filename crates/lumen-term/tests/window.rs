@@ -83,7 +83,7 @@ fn px(r: &Renderer, rect: &Rect) -> (u32, u32, u32, u32) {
         }
     };
     let left = x(rect.x);
-    // The gutter's right edge is its divider, short of the padding.
+    // The gutter ends at its right edge, short of the padding.
     let right = if rect.x + rect.w > 4 {
         x(rect.x + rect.w)
     } else {
@@ -335,11 +335,11 @@ fn foreground_blocks_stay_above_the_editor() {
 }
 
 /// The gutter is drawn two cells wide while it is empty and four when it can
-/// hold marks: its divider moves, the text column starts 6 pixels past it, and
-/// the frame of the same cells is two cells wider.
+/// hold marks: it has no line on its right edge, the text column starts 6
+/// pixels past it, and the frame of the same cells is two cells wider.
 #[test]
 fn the_gutter_is_drawn_narrow_when_empty_and_full_when_it_can_hold_marks() {
-    // The design theme, whose divider stands apart from the margin.
+    // The design theme, whose divider colour stands apart from the margin.
     let mut r = Renderer::new(1, lumen_term::design::theme())
         .unwrap_or_else(|e| unreachable!("the bundled face loads: {e}"));
     let (cw, ch) = r.cell();
@@ -347,18 +347,15 @@ fn the_gutter_is_drawn_narrow_when_empty_and_full_when_it_can_hold_marks() {
     r.set_gutter_full(true);
     let full = r.render_window(&doc(), &WIN);
     assert_eq!(full.width, narrow.width + 2 * cw);
-    // Below the header, the first pixel that is not the gutter's colour is the
-    // divider at the gutter's right edge.
+    // Below the header, the gutter is one colour out to its last column: no
+    // line at its right edge, in either width.
     let y = ch * 3;
-    let divider = |f: &Frame| {
-        let gutter = f.pixel(0, y);
-        (1..f.width).find(|&x| f.pixel(x, y) != gutter)
-    };
-    assert_eq!(divider(&narrow), Some(2 * cw - 1));
-    assert_eq!(divider(&full), Some(4 * cw - 1));
-    assert_eq!(narrow.pixel(2 * cw - 1, y), Some(r.theme().divider));
-    assert_eq!(full.pixel(4 * cw - 1, y), Some(r.theme().divider));
-    // The editor's edge starts at the text column: past the divider and the
+    assert_ne!(r.theme().divider, r.theme().margin, "the line would show");
+    for (f, w) in [(&narrow, 2 * cw), (&full, 4 * cw)] {
+        assert_eq!(f.pixel(w - 1, y), f.pixel(0, y), "gutter width {w}");
+        assert_ne!(f.pixel(w - 1, y), Some(r.theme().divider), "width {w}");
+    }
+    // The editor's edge starts at the text column: past the gutter and the
     // padding.
     let editor_y = WIN.editor_row * ch + 1;
     let editor_left = |f: &Frame, from: u32| {

@@ -61,7 +61,7 @@ fn px(r: &Renderer, rect: &Rect) -> (u32, u32, u32, u32) {
         }
     };
     let left = x(rect.x);
-    // The gutter's right edge is its divider, short of the padding.
+    // The gutter ends at its right edge, short of the padding.
     let right = if rect.x + rect.w > 4 {
         x(rect.x + rect.w)
     } else {

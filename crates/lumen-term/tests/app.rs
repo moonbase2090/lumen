@@ -264,10 +264,10 @@ fn the_view_draws_the_trust_margin_the_producer_cannot_reach() {
     }
 }
 
-/// The text column starts a gutter padding right of the divider, at every
+/// The text column starts a gutter padding right of the gutter, at every
 /// scale, and the input box starts at the same column.
 #[test]
-fn text_starts_clear_of_the_gutter_divider() {
+fn text_starts_clear_of_the_gutter() {
     for scale in [1u32, 2] {
         let Ok(mut app) = App::start(
             Box::new(Passthrough),
@@ -285,22 +285,22 @@ fn text_starts_clear_of_the_gutter_divider() {
         };
         let (cw, ch) = r.cell();
         let view = app.view();
-        let divider_right = EMPTY_GUTTER_CELLS * cw;
+        let gutter_right = EMPTY_GUTTER_CELLS * cw;
         let pad = 6 * scale;
         let bg = lumen_term::design::theme().background;
         // The first row of content: no pixel of text left of the padded column.
         let row = HEADER_ROWS * ch;
-        let first_ink = (divider_right..view.width)
+        let first_ink = (gutter_right..view.width)
             .find(|&x| (row..row + ch).any(|y| view.pixel(x, y).is_some_and(|c| c != bg)));
         let Some(first_ink) = first_ink else {
             unreachable!("the text is drawn")
         };
         assert!(
-            first_ink >= divider_right + pad,
-            "scale {scale}: text starts at {first_ink}, divider ends at {divider_right}"
+            first_ink >= gutter_right + pad,
+            "scale {scale}: text starts at {first_ink}, gutter ends at {gutter_right}"
         );
         assert!(
-            first_ink < divider_right + pad + cw,
+            first_ink < gutter_right + pad + cw,
             "scale {scale}: text starts at {first_ink}, more than a cell past the padding"
         );
     }
